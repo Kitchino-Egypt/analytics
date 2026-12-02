@@ -9503,6 +9503,19 @@ const MB_COLOUR = { 'Downtown Mall':'#3b82f6', 'Twin Towers Mall':'#8b5cf6',
                     'Main Office':'#64748b',   'Former / no branch':'#94a3b8',
                     'Unassigned':'#e03e3e' };
 
+/* Direction marker. The arrow carries the meaning and the colour reinforces
+   it — colour alone is unreadable for anyone colour-blind, and these figures
+   get printed in black and white. */
+function mbDelta(pct) {
+  if (pct === null || pct === undefined || isNaN(pct))
+    return '<span style="color:var(--text3)">—</span>';
+  if (pct === 0) return '<span style="color:var(--text3)">▬ 0%</span>';
+  const up = pct > 0;
+  return '<span style="color:' + (up ? '#1b9a6e' : '#e03e3e')
+       + ';font-weight:700;white-space:nowrap">' + (up ? '▲' : '▼') + ' '
+       + (up ? '+' : '') + pct + '%</span>';
+}
+
 function mbBranchOf(designer) {
   const d = (typeof _fixDesigner === 'function' ? _fixDesigner(designer) : designer) || '';
   return MB_BRANCH[String(d).trim()] || 'Unassigned';
@@ -9581,9 +9594,7 @@ function renderBranchSection(rows) {
       + '<div style="font-size:21px;font-weight:800;color:var(--text1);line-height:1.2">'
       + n.toLocaleString() + '</div>'
       + '<div style="font-size:9px;color:var(--text3)">'
-      + (pct === null ? '' :
-          '<span style="color:' + (pct < 0 ? '#e03e3e' : '#1b9a6e') + ';font-weight:700">'
-          + (pct > 0 ? '+' : '') + pct + '%</span> vs ' + first + ' · ')
+      + (pct === null ? '' : mbDelta(pct) + ' vs ' + first + ' · ')
       + (n ? Math.round(conv / n * 100) + '% contracted' : '—')
       + '</div></div>';
   }).join('');
@@ -9615,9 +9626,7 @@ function renderBranchSection(rows) {
       const label = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;'
         + 'background:' + c + ';margin-right:7px"></span>' + esc(b);
       const cells = years.map(y => ((data[b][y] || {}).n || 0).toLocaleString());
-      if (years.length > 1) cells.push(pct === null ? '—'
-        : '<span style="color:' + (pct < 0 ? '#e03e3e' : '#1b9a6e') + '">'
-          + (pct > 0 ? '+' : '') + pct + '%</span>');
+      if (years.length > 1) cells.push(mbDelta(pct));
       cells.push(conv.toLocaleString(), n ? Math.round(conv / n * 100) + '%' : '—');
       return row(label, cells);
     }).join('')
@@ -9626,7 +9635,7 @@ function renderBranchSection(rows) {
         const tc = present.reduce((s, b) => s + ((data[b][last] || {}).contracted || 0), 0);
         const pct = tf ? Math.round((tl - tf) / tf * 100) : null;
         const cells = years.map(y => total(y).toLocaleString());
-        if (years.length > 1) cells.push(pct === null ? '—' : (pct > 0 ? '+' : '') + pct + '%');
+        if (years.length > 1) cells.push(mbDelta(pct));
         cells.push(tc.toLocaleString(), tl ? Math.round(tc / tl * 100) + '%' : '—');
         return row('Total', cells, true);
       })();
