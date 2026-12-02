@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchino — Measures by branch</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<!-- ──────────────────────────────────────────────────────────────────────
+     A standalone page, on purpose.
+
+     This report belongs on Measures Tracking, and the code for it is written
+     and waiting in index.html. But index.html is 1.3 MB and GitHub's browser
+     uploader has been failing the commit outright ("Failed to fetch"), so
+     the report could not be published that way today.
+
+     This file is 20 KB. It reads the same measures feed the portal reads,
+     applies the same branch assignments, and produces the same figures. When
+     index.html next uploads successfully the section appears there too and
+     this page can be deleted — nothing depends on it.
+     ────────────────────────────────────────────────────────────────────── -->
+<style>
+:root{--bg:#12151a;--card:#1a1e25;--card2:#212630;--line:#2a3039;--text:#e8eaf6;
+      --text2:#9aa4b2;--text3:#6b7482;--gold:#eac570}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;font-size:14px}
+.wrap{max-width:1180px;margin:0 auto;padding:26px 18px 70px}
+h1{font-size:21px;margin:0 0 3px;letter-spacing:-.3px}
+.sub{color:var(--text2);font-size:12px;margin-bottom:20px}
+.bar{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:18px}
+select,button{background:var(--card2);border:1px solid var(--line);color:var(--text);
+  border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer}
+button.p{background:var(--gold);color:#1e1e1e;border-color:var(--gold);font-weight:700}
+.cards{display:flex;flex-wrap:wrap;gap:9px;margin-bottom:18px}
+.c{flex:1 1 158px;min-width:158px;padding:11px 14px;border-radius:10px}
+.c .n{font-size:9px;letter-spacing:.4px;text-transform:uppercase;font-weight:700;white-space:nowrap}
+.c .v{font-size:23px;font-weight:800;line-height:1.2;margin-top:2px}
+.c .s{font-size:9px;color:var(--text3);margin-top:1px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:13px;
+  padding:16px 18px;margin-bottom:18px}
+.panel h2{font-size:13px;margin:0 0 12px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:right;padding:7px 9px;border-bottom:1px solid var(--line);font-size:10px;
+  text-transform:uppercase;letter-spacing:.4px;color:var(--text3);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td{padding:6px 9px;border-bottom:1px solid rgba(128,128,128,.12);text-align:right}
+tr.t td{font-weight:700;background:var(--card2);border-bottom:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px}
+.up{color:#1b9a6e}.dn{color:#e03e3e}
+.msg{padding:50px 0;text-align:center;color:var(--text2)}
+.warn{font-size:11px;color:#e8871a;margin-top:8px}
+.note{font-size:11px;color:var(--text3);margin-top:10px;line-height:1.7}
+canvas{max-height:260px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Measures by branch</h1>
+  <div class="sub" id="sub">Loading the measures feed…</div>
+
+  <div class="bar" id="bar" style="display:none">
+    <select id="yr"></select>
+    <button onclick="dl()">⬇ Export CSV</button>
+    <button class="p" onclick="window.print()">⬇ PDF</button>
+    <a href="./" style="margin-left:auto;color:var(--text2);font-size:12px">← Portal</a>
+  </div>
+
+  <div id="out" class="msg">…</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+/* Branch assignments, as supplied 2 December 2026. Identical to the map in
+   index.html — if one changes, change both until this page is retired.
+   Former designers are kept: their 2025 work belongs to the branch they
+   worked at, and dropping them would make last year's comparison wrong. */
+const BRANCH = {
+  'Amira Alkafrawy':'Downtown Mall','Amira Kafrawy':'Downtown Mall','Amira Kasem':'Downtown Mall',
+  'Basma Nosair':'Downtown Mall','Marwa Alfishawy':'Downtown Mall','Marwa Elfishawy':'Downtown Mall',
+  'Mohamed Fawzy':'Downtown Mall','Monica Alfy':'Downtown Mall',
+  'Amira Elaraby':'Twin Towers Mall','Amira Araby':'Twin Towers Mall','Amr Zidan':'Twin Towers Mall',
+  'Maryam Mohammad':'Twin Towers Mall','Sara Eltoukhy':'Twin Towers Mall','Sherif Tarek':'Twin Towers Mall',
+  'Donia Hesham':'Park Mall','Mohamed Atef':'Park Mall','Yasmin Khalil':'Park Mall',
+  'Yasmin Mansour':'Park Mall',
+  'Elham Fekry':'Hurghada','Esraa Ali':'Hurghada','Maryet Emad':'Hurghada',
+  'Ahmed Alfy':'Main Office','Mohamed Hatem':'Main Office','Sameh Salem':'Main Office',
+  'N/A':'Main Office','C.S':'Main Office','':'Main Office',
+  'Mahmoud Fouad':'Former / no branch','Rana Waheed':'Former / no branch'
+};
+const ALIAS = {'Hurghada':'Kawser','Park Mall':'Porto','Twin Towers Mall':'Zaied',
+               'Downtown Mall':'DownTown'};
+const ORDER = ['Downtown Mall','Twin Towers Mall','Park Mall','Hurghada',
+               'Main Office','Former / no branch','Unassigned'];
+const COL = {'Downtown Mall':'#3b82f6','Twin Towers Mall':'#8b5cf6','Park Mall':'#14b8a6',
+             'Hurghada':'#e8871a','Main Office':'#64748b','Former / no branch':'#94a3b8',
+             'Unassigned':'#e03e3e'};
+const MN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+/* The three Amiras. Same rule as the portal: Amira Alkafrawy is canonical and
+   absorbs the variants; Elaraby and Kasem are different people. */
+function fixDesigner(n){
+  const s = String(n==null?'':n).replace(/\s+/g,' ').trim();
+  const k = s.toLowerCase();
+  if (k==='amira' || k==='amira farouk' || k==='amira kafrawy' ||
+      k==='a. farouk' || k==='a.farouk' || k==='amira alkafrawy') return 'Amira Alkafrawy';
+  if (k==='amira araby' || k==='amira elaraby') return 'Amira Elaraby';
+  if (k==='amira kaseem' || k==='amira kasem') return 'Amira Kasem';
+  return s;
+}
+const branchOf = d => BRANCH[fixDesigner(d)] || BRANCH[String(d||'').trim()] || 'Unassigned';
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g,
+  m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+
+let ROWS = [], AGG = null, CHART = null;
+
+// The measures feed. No key — the same endpoint the portal reads.
+const FEED = 'https://script.google.com/macros/s/AKfycbyRg_-qF667hPMM5qXFRs3QPd7jgo-'
+           + 'sdLAZprgGG0ZqljHOJD_B5tjpN-AQdG4Hyxen/exec';
+
+/* JSONP, because an Apps Script /exec sends no CORS headers and a plain fetch
+   from this origin is blocked before the response can be read. */
+function load(){
+  const cb = '_mb' + Date.now();
+  const t = setTimeout(() => fail('The measures feed did not answer in time.'), 30000);
+  window[cb] = d => {
+    clearTimeout(t); delete window[cb]; s.remove();
+    if (!d || !d.data) return fail('The feed replied, but with no data.');
+    ROWS = d.data; build();
+  };
+  const s = document.createElement('script');
+  s.src = FEED + '?action=getAllData&callback=' + cb + '&_t=' + Date.now();
+  s.onerror = () => { clearTimeout(t); fail('Could not reach the measures feed.'); };
+  document.head.appendChild(s);
+}
+function fail(m){
+  document.getElementById('sub').textContent = '';
+  document.getElementById('out').innerHTML =
+    '<div class="msg">⚠ ' + esc(m) + '<div class="note">Open the portal first to confirm '
+    + 'the feed is up, then reload this page.</div></div>';
+}
+
+function build(){
+  const yearOf = r => (String(r.visitDate||'').match(/(20\d{2})/)||[])[1] || '';
+  const monthOf = r => { const m = String(r.visitDate||'').match(/20\d{2}-(\d{2})/);
+                         return m ? +m[1]-1 : -1; };
+  const years = [...new Set(ROWS.map(yearOf).filter(Boolean))].sort();
+
+  const sel = document.getElementById('yr');
+  sel.innerHTML = '<option value="all">Both years</option>'
+    + years.map(y=>'<option value="'+y+'">'+y+'</option>').join('');
+  sel.onchange = render;
+  document.getElementById('bar').style.display = 'flex';
+
+  const data={}, monthly={}, byDes={}, un={};
+  ROWS.forEach(r=>{
+    const y = yearOf(r); if (!y) return;
+    const b = branchOf(r.designer);
+    if (b==='Unassigned') { const d=String(r.designer||'(blank)').trim()||'(blank)';
+                            un[d]=(un[d]||0)+1; }
+    const c = ((data[b]=data[b]||{})[y] = data[b][y] || {n:0,c:0});
+    c.n++; if (String(r.status||'').trim()==='تعاقد') c.c++;
+    const mi = monthOf(r);
+    if (mi>=0) ((monthly[b]=monthly[b]||{})[y] = monthly[b][y] || new Array(12).fill(0))[mi]++;
+    const d = fixDesigner(r.designer) || '(blank)';
+    ((byDes[b]=byDes[b]||{})[d] = byDes[b][d] || {})[y] = (byDes[b][d][y]||0)+1;
+  });
+  AGG = {years, data, monthly, byDes, un};
+  render();
+}
+
+function render(){
+  const {years, data, monthly, byDes, un} = AGG;
+  const pick = document.getElementById('yr').value;
+  const ys = pick==='all' ? years : [pick];
+  const last = ys[ys.length-1], first = ys[0];
+  const present = ORDER.filter(b => data[b] && ys.some(y=>data[b][y]));
+  const tot = y => present.reduce((s,b)=>s+((data[b][y]||{}).n||0),0);
+
+  const thisYear = String(new Date().getFullYear());
+  document.getElementById('sub').innerHTML =
+    ROWS.length.toLocaleString() + ' recorded measures · ' + years.join(' and ')
+    + (years.includes(thisYear) ? ' · ' + thisYear + ' is still running, so its total is '
+       + 'not a full year' : '');
+
+  // cards
+  document.getElementById('out').innerHTML =
+    '<div class="cards">' + present.map(b=>{
+      const c=COL[b], n=(data[b][last]||{}).n||0;
+      const prev = ys.length>1 ? ((data[b][first]||{}).n||0) : null;
+      const conv = (data[b][last]||{}).c||0;
+      const pct = prev ? Math.round((n-prev)/prev*100) : null;
+      return '<div class="c" style="background:'+c+'14;border:1px solid '+c+'3a">'
+        + '<div class="n" style="color:'+c+'">'+esc(b)
+        + (ALIAS[b]?' <span style="opacity:.6">· '+esc(ALIAS[b])+'</span>':'')+'</div>'
+        + '<div class="v">'+n.toLocaleString()+'</div>'
+        + '<div class="s">'+(pct===null?''
+            :'<span class="'+(pct<0?'dn':'up')+'" style="font-weight:700">'
+             +(pct>0?'+':'')+pct+'%</span> vs '+first+' · ')
+        + (n?Math.round(conv/n*100)+'% contracted':'—')+'</div></div>';
+    }).join('') + '</div>'
+
+  // table
+  + '<div class="panel"><h2>Branch totals</h2><table><thead><tr><th>Branch</th>'
+  + ys.map(y=>'<th>'+y+'</th>').join('')
+  + (ys.length>1?'<th>Change</th>':'')
+  + '<th>Contracted '+last+'</th><th>Conversion</th></tr></thead><tbody>'
+  + present.map(b=>{
+      const n=(data[b][last]||{}).n||0, conv=(data[b][last]||{}).c||0;
+      const prev = ys.length>1 ? ((data[b][first]||{}).n||0) : null;
+      const pct = prev ? Math.round((n-prev)/prev*100) : null;
+      return '<tr><td><span class="dot" style="background:'+COL[b]+'"></span>'+esc(b)+'</td>'
+        + ys.map(y=>'<td>'+(((data[b][y]||{}).n)||0).toLocaleString()+'</td>').join('')
+        + (ys.length>1?'<td class="'+(pct<0?'dn':'up')+'">'
+            +(pct===null?'—':(pct>0?'+':'')+pct+'%')+'</td>':'')
+        + '<td>'+conv.toLocaleString()+'</td>'
+        + '<td>'+(n?Math.round(conv/n*100)+'%':'—')+'</td></tr>';
+    }).join('')
+  + (function(){
+      const tl=tot(last), tf=ys.length>1?tot(first):null;
+      const tc=present.reduce((s,b)=>s+((data[b][last]||{}).c||0),0);
+      const pct = tf?Math.round((tl-tf)/tf*100):null;
+      return '<tr class="t"><td>Total</td>'
+        + ys.map(y=>'<td>'+tot(y).toLocaleString()+'</td>').join('')
+        + (ys.length>1?'<td>'+(pct===null?'—':(pct>0?'+':'')+pct+'%')+'</td>':'')
+        + '<td>'+tc.toLocaleString()+'</td>'
+        + '<td>'+(tl?Math.round(tc/tl*100)+'%':'—')+'</td></tr>';
+    })()
+  + '</tbody></table>'
+  + (Object.keys(un).length
+      ? '<div class="warn">Not in the branch list: '
+        + Object.entries(un).sort((a,b)=>b[1]-a[1])
+            .map(([d,n])=>esc(d)+' ('+n+')').join(' · ')
+        + ' — these are counted under Unassigned.</div>' : '')
+  + '</div>'
+
+  // monthly chart
+  + '<div class="panel"><h2>Measures per month — ' + last + '</h2>'
+  + '<canvas id="cv"></canvas></div>'
+
+  // designers
+  + '<div class="panel"><h2>By designer</h2><table><thead><tr><th>Branch</th>'
+  + '<th style="text-align:left">Designer</th>'
+  + ys.map(y=>'<th>'+y+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'
+  + present.map(b=>{
+      const ds = Object.keys(byDes[b]||{}).sort();
+      return ds.map((d,i)=>'<tr><td>'+(i?'':'<span class="dot" style="background:'
+          +COL[b]+'"></span>'+esc(b))+'</td><td style="text-align:left">'+esc(d)+'</td>'
+        + ys.map(y=>'<td>'+((byDes[b][d][y]||0)).toLocaleString()+'</td>').join('')
+        + '<td style="font-weight:700">'
+        + ys.reduce((s,y)=>s+(byDes[b][d][y]||0),0).toLocaleString()+'</td></tr>').join('');
+    }).join('')
+  + '</tbody></table></div>'
+
+  + '<div class="note">Branch comes from the designer — the measures data carries none of '
+  + 'its own. Hurghada = Kawser · Park Mall = Porto · Twin Towers = Zaied · Downtown = the '
+  + 'former Silver Star. Contracted counts rows whose status is تعاقد.</div>';
+
+  // chart
+  const cv = document.getElementById('cv');
+  if (CHART) CHART.destroy();
+  CHART = new Chart(cv.getContext('2d'), {
+    type:'line',
+    data:{ labels:MN, datasets: present.filter(b=>(monthly[b]||{})[last]).map(b=>({
+      label:b, data:monthly[b][last], borderColor:COL[b],
+      backgroundColor:'transparent', borderWidth:2, pointRadius:2, tension:.32 })) },
+    options:{ responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{ labels:{ color:'#9aa4b2', boxWidth:10, font:{size:10} } } },
+      scales:{ x:{ ticks:{color:'#9aa4b2',font:{size:10}}, grid:{color:'rgba(128,128,128,.14)'} },
+               y:{ beginAtZero:true, ticks:{color:'#9aa4b2',font:{size:10}},
+                   grid:{color:'rgba(128,128,128,.14)'} } } }
+  });
+}
+
+function dl(){
+  if (!AGG) return;
+  const {years, data, monthly, byDes} = AGG;
+  const present = ORDER.filter(b=>data[b]);
+  // Leading apostrophe on anything Excel would read as a formula.
+  const q = v => { let s=String(v==null?'':v); if(/^[=+@\-]/.test(s)) s="'"+s;
+                   return '"'+s.replace(/"/g,'""')+'"'; };
+  let csv = ['Branch','Also called'].concat(years.map(y=>'Measures '+y))
+            .concat(years.map(y=>'Contracted '+y)).map(q).join(',')+'\n';
+  present.forEach(b=>{ csv += [q(b),q(ALIAS[b]||'')]
+    .concat(years.map(y=>q((data[b][y]||{}).n||0)))
+    .concat(years.map(y=>q((data[b][y]||{}).c||0))).join(',')+'\n'; });
+
+  csv += '\n'+['Branch','Year'].concat(MN).concat(['Total']).map(q).join(',')+'\n';
+  present.forEach(b=>years.forEach(y=>{ const v=(monthly[b]||{})[y]; if(!v) return;
+    csv += [q(b),q(y)].concat(v.map(q)).concat([q(v.reduce((s,n)=>s+n,0))]).join(',')+'\n'; }));
+
+  csv += '\n'+['Branch','Designer'].concat(years).map(q).join(',')+'\n';
+  present.forEach(b=>Object.keys(byDes[b]||{}).sort().forEach(d=>{
+    csv += [q(b),q(d)].concat(years.map(y=>q(byDes[b][d][y]||0))).join(',')+'\n'; }));
+
+  // UTF-8 BOM, or Excel on an Arabic Windows shows the names as mojibake.
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'}));
+  a.download='kitchino_measures_by_branch_'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
+load();
+</script>
+</body>
+</html>
