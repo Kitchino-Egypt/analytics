@@ -2736,7 +2736,10 @@ if (_checkSession()) {
     <div class="table-header"><div class="table-title">Lead Source Performance Matrix</div></div>
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>Lead Source</th><th>Total</th><th>Contracted</th><th>Discussion</th><th>Cancelled</th><th>Conv. Rate</th><th>Share %</th><th>Performance</th></tr></thead>
+        <!-- "Share %" renamed "% of Measures" on 4 Dec 2026: it was ambiguous
+             next to Contracted, and the Follow-up page now carries the
+             matching "% of Contracts". -->
+        <thead><tr><th>Lead Source</th><th>Total</th><th>Contracted</th><th>Discussion</th><th>Cancelled</th><th>Conv. Rate</th><th>% of Measures</th><th>Performance</th></tr></thead>
         <tbody id="source-tbody"></tbody>
       </table>
     </div>
@@ -5501,10 +5504,17 @@ function engine_areas(rows) {
     .map(a=>({...a, conversionRate:a.total>0?+(a.contracted/a.total*100).toFixed(1):0}));
 }
 
+/* Grouped on the NORMALISED source since 4 Dec 2026. Before that the six
+   Le Marché event spellings were six separate rows here, so the Lead Sources
+   page split one channel's 286 measures into fragments and none of them ever
+   looked significant. Fixing it at the engine means the Lead Sources page, the
+   CEO cards, the charts and the Follow-up panel all count the same way. */
 function engine_sources(rows) {
   const map = {};
   rows.forEach(r => {
-    const s = r.source || 'Unknown';
+    const s = (typeof _leadSrcNorm === 'function'
+                ? _leadSrcNorm(r.source)
+                : r.source) || 'Unknown';
     if (!map[s]) map[s] = { source:s, total:0, contracted:0, discussion:0, cancelled:0 };
     map[s].total++;
     if      (r._contracted) map[s].contracted++;
@@ -8630,7 +8640,11 @@ function _fuArea(c) {
    That is a gap in the data, not in the lookup, and inventing a value for it
    would quietly bias whichever channel got the benefit of the doubt. */
 
-const _LEAD_SRC_LABEL = {
+/* `var`, not `const`, and read through a guard below: engine_sources() sits
+   3,000 lines earlier in this file and calls the normaliser. A const here
+   would be in its temporal dead zone if anything ever ran the engine during
+   the initial top-to-bottom pass, and that failure would be silent. */
+var _LEAD_SRC_LABEL = {
   'c.c': 'C.C', 'cc': 'C.C',
   'walk-in': 'Walk-in', 'walk in': 'Walk-in', 'walkin': 'Walk-in',
   'repeated': 'Repeated', 'referral': 'Referral', 'agent': 'Agent',
@@ -8644,7 +8658,8 @@ function _leadSrcNorm(s) {
   const k = raw.toLowerCase().replace(/[\s._-]+/g, ' ').trim();
   if (k.indexOf('lemarche') === 0 || k.indexOf('le marche') === 0
       || k.indexOf('le marché') === 0) return 'Le Marché';
-  return _LEAD_SRC_LABEL[k] || raw;
+  const M = (typeof _LEAD_SRC_LABEL !== 'undefined' && _LEAD_SRC_LABEL) || {};
+  return M[k] || raw;
 }
 
 let _FU_SRC_INDEX = null;       // CRM code → source
@@ -8724,9 +8739,16 @@ function _leadSrcRows() {
     agg[s].measures++;
     if (r._contracted) agg[s].contracted++;
   });
-  return Object.values(agg)
+  const all = Object.values(agg);
+  const totC = all.reduce((n, x) => n + x.contracted, 0);
+  return all
     .map(x => Object.assign(x, {
-      rate: x.measures ? +(x.contracted / x.measures * 100).toFixed(1) : 0
+      // Conversion: how well this channel converts — contracted ÷ its own measures.
+      rate: x.measures ? +(x.contracted / x.measures * 100).toFixed(1) : 0,
+      // Share: how much of the contract book this channel brought — contracted
+      // ÷ ALL contracted. A channel can convert brilliantly and still be a
+      // rounding error here, which is exactly the distinction worth seeing.
+      shareC: totC ? +(x.contracted / totC * 100).toFixed(1) : 0
     }))
     .sort((a, b) => b.rate - a.rate || b.measures - a.measures);
 }
@@ -8766,8 +8788,10 @@ function renderLeadSources() {
     + '<th style="text-align:left">Source</th>'
     + '<th style="text-align:right;width:90px">Measures</th>'
     + '<th style="text-align:right;width:90px">Contracted</th>'
+    + '<th style="text-align:right;width:100px" title="This source\'s share of '
+      + 'all contracts in the current filter. Adds up to 100%.">% of Contracts</th>'
     + '<th style="text-align:right;width:84px">Conversion</th>'
-    + '<th style="width:36%"></th>'
+    + '<th style="width:30%"></th>'
     + '</tr></thead><tbody>'
     + rows.map(r => {
         const col  = _LEAD_SRC_COLOUR[r.source] || 'var(--text2)';
@@ -8779,6 +8803,7 @@ function renderLeadSources() {
             + r.source + '</span></td>'
           + '<td class="muted" style="text-align:right">' + r.measures.toLocaleString() + '</td>'
           + '<td style="text-align:right">' + r.contracted.toLocaleString() + '</td>'
+          + '<td style="text-align:right;font-weight:700">' + r.shareC.toFixed(1) + '%</td>'
           + '<td style="text-align:right;font-weight:700">' + r.rate.toFixed(1) + '%'
             + (thin ? '<span title="Fewer than ' + MIN_N + ' measures — treat this rate as '
                       + 'indicative only" style="margin-left:4px;cursor:help">*</span>' : '')
@@ -8789,16 +8814,20 @@ function renderLeadSources() {
       }).join('')
     + '</tbody></table>'
     + '<div style="font-size:10px;color:var(--text3);margin-top:10px;line-height:1.6">'
-    + 'Conversion is measures that reached a contract ÷ all measures from that source, '
-    + 'within the filters above. Counted from the measures feed, which carries a source '
-    + 'on 2,558 of 2,570 rows. The six Le Marché event spellings are one source. '
+    + '<strong>% of Contracts</strong> is this source\'s share of every contract in the '
+    + 'current filter — the whole column adds to 100%. <strong>Conversion</strong> is a '
+    + 'different question: contracts ÷ that source\'s own measures. A channel can convert '
+    + 'best and still supply few contracts, so read the two together. '
+    + 'The matching share of <em>measures</em> is on the Lead Sources page. '
+    + 'Counted from the measures feed, which carries a source on 2,558 of 2,570 rows. '
+    + 'The six Le Marché event spellings are one source. '
     + 'Rows marked <strong>*</strong> have fewer than ' + MIN_N + ' measures.'
     + '</div>';
 }
 
 function exportLeadSources() {
   const rows = _FU_SRC_ROWS && _FU_SRC_ROWS.length ? _FU_SRC_ROWS : _leadSrcRows();
-  const head = ['Source', 'Measures', 'Contracted', 'Conversion %'];
+  const head = ['Source', 'Measures', 'Contracted', '% of Contracts', 'Conversion %'];
   // Leading apostrophe on anything a spreadsheet would read as a formula —
   // the same guard the other exports on this portal use.
   const safe = v => {
@@ -8806,7 +8835,7 @@ function exportLeadSources() {
     return /^[=+@-]/.test(s) ? "'" + s : s;
   };
   const csv = [head.join(',')].concat(
-    rows.map(r => [safe(r.source), r.measures, r.contracted, r.rate]
+    rows.map(r => [safe(r.source), r.measures, r.contracted, r.shareC, r.rate]
       .map(v => '"' + String(v).replace(/"/g, '""') + '"').join(','))
   ).join('\r\n');
   // BOM so Excel on an Arabic Windows reads it as UTF-8.
@@ -9609,10 +9638,22 @@ function renderSourceTable() {
       <td style="color:var(--gold)">${s.discussion||0}</td>
       <td style="color:var(--red)">${s.cancelled||0}</td>
       <td><span class="badge ${rate>=30?'badge-green':rate>=20?'badge-teal':rate>=15?'badge-gold':'badge-red'}">${rate}%</span></td>
-      <td class="muted">${share}%</td>
+      <td style="font-weight:700">${share}%</td>
       <td style="width:120px"><div class="progress-bar"><div class="progress-fill" style="width:${barW}%;background:${rate>=25?'var(--green)':'var(--gold)'}"></div></div></td>
     </tr>`;
-  }).join('');
+  }).join('')
+  // Totals row, so "% of Measures" can be seen to add up to 100 rather than
+  // taken on trust.
+  + (sorted.length ? `<tr style="border-top:2px solid var(--border-strong)">
+      <td><strong>All sources</strong></td>
+      <td><strong>${total.toLocaleString()}</strong></td>
+      <td style="color:var(--green)"><strong>${sorted.reduce((a,b)=>a+b.contracted,0).toLocaleString()}</strong></td>
+      <td class="muted">${sorted.reduce((a,b)=>a+(b.discussion||0),0).toLocaleString()}</td>
+      <td class="muted">${sorted.reduce((a,b)=>a+(b.cancelled||0),0).toLocaleString()}</td>
+      <td><strong>${total ? (sorted.reduce((a,b)=>a+b.contracted,0)/total*100).toFixed(1) : 0}%</strong></td>
+      <td><strong>100%</strong></td>
+      <td></td>
+    </tr>` : '');
 }
 
 /* ── CRM stage cards above the Measures table ──────────────────────────────
