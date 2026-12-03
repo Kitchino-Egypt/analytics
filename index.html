@@ -1915,7 +1915,9 @@ if (_checkSession()) {
     </div>
     <div style="overflow-x:auto">
       <table id="followup-table">
-        <thead><tr><th>#</th><th>Customer Name</th><th>Order ID</th><th>Designer</th><th>CRM Status</th><th>Contract Date</th><th>Age (Days)</th><th>Aging Category</th><th>Action</th><th>Notes</th><th></th></tr></thead>
+        <!-- Lead Source added 3 Dec 2026. This table and #fu-table are filled
+             from the same rowsHtml, so their columns must stay in step. -->
+        <thead><tr><th>#</th><th>Customer Name</th><th>Order ID</th><th>Designer</th><th>Lead Source</th><th>CRM Status</th><th>Contract Date</th><th>Age (Days)</th><th>Aging Category</th><th>Action</th><th>Notes</th><th></th></tr></thead>
         <tbody id="followup-tbody"></tbody>
       </table>
     </div>
@@ -2418,6 +2420,24 @@ if (_checkSession()) {
     </div>
   </div>
 
+  <!-- LEAD SOURCE — which channel actually converts.
+       Added 3 Dec 2026. Counted from the MEASURES feed, not from the contracts
+       sheet, because every measure carries a source (2,558 of 2,570) while a
+       quarter of contracts cannot be traced back to one. Using contracts as
+       the numerator would hand the missing quarter to whichever channel
+       happened to be matchable. Both numbers here come from the same rows the
+       Measure Tracking page counts, so the two pages cannot disagree. -->
+  <div class="table-card" style="margin-bottom:16px">
+    <div class="table-header">
+      <div class="table-title">Lead Source — Conversion</div>
+      <div class="table-actions" style="display:flex;gap:8px;align-items:center">
+        <span id="fu-src-scope" style="font-size:11px;color:var(--text2)"></span>
+        <button class="btn-sm" onclick="exportLeadSources()">⬇ Export</button>
+      </div>
+    </div>
+    <div id="fu-leadsrc" style="padding:4px 20px 16px"></div>
+  </div>
+
   <!-- Designer tabs bar -->
   <div id="fu-designer-tabs-bar" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
 
@@ -2457,21 +2477,24 @@ if (_checkSession()) {
     <style>
       #fu-table { table-layout: fixed; width: 100% }
       #fu-table th, #fu-table td { overflow-wrap: anywhere }
+      <!-- Lead Source was inserted as column 5 on 3 Dec 2026; every rule below
+           it shifted by one. -->
       #fu-table th:nth-child(1),  #fu-table td:nth-child(1)  { width: 38px }
-      #fu-table th:nth-child(2),  #fu-table td:nth-child(2)  { width: 21% }
+      #fu-table th:nth-child(2),  #fu-table td:nth-child(2)  { width: 19% }
       #fu-table th:nth-child(3),  #fu-table td:nth-child(3)  { width: 128px }
       #fu-table th:nth-child(4),  #fu-table td:nth-child(4)  { width: 104px }
-      #fu-table th:nth-child(5),  #fu-table td:nth-child(5)  { width: 104px }
+      #fu-table th:nth-child(5),  #fu-table td:nth-child(5)  { width: 96px }
+      #fu-table th:nth-child(6),  #fu-table td:nth-child(6)  { width: 104px }
       /* nowrap as well as a width: 86px split "4/18/2026" across two lines. */
-      #fu-table th:nth-child(6),  #fu-table td:nth-child(6)  { width: 94px; white-space: nowrap }
-      #fu-table th:nth-child(7),  #fu-table td:nth-child(7)  { width: 84px }
+      #fu-table th:nth-child(7),  #fu-table td:nth-child(7)  { width: 94px; white-space: nowrap }
       #fu-table th:nth-child(8),  #fu-table td:nth-child(8)  { width: 84px }
       #fu-table th:nth-child(9),  #fu-table td:nth-child(9)  { width: 84px }
-      #fu-table th:nth-child(11), #fu-table td:nth-child(11) { width: 44px }
+      #fu-table th:nth-child(10), #fu-table td:nth-child(10) { width: 84px }
+      #fu-table th:nth-child(12), #fu-table td:nth-child(12) { width: 44px }
     </style>
     <div style="overflow-x:auto">
       <table id="fu-table">
-        <thead><tr><th>#</th><th>Customer</th><th>Order ID</th><th>Designer</th><th>CRM Status</th><th>Date</th><th>Age (Days)</th><th>Category</th><th>Priority</th><th>Notes</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>Customer</th><th>Order ID</th><th>Designer</th><th>Lead Source</th><th>CRM Status</th><th>Date</th><th>Age (Days)</th><th>Category</th><th>Priority</th><th>Notes</th><th></th></tr></thead>
         <tbody id="fu-tbody"></tbody>
       </table>
     </div>
@@ -8587,6 +8610,214 @@ function _fuArea(c) {
   return code ? (_fuAreaIndex().get(String(code).trim()) || '') : '';
 }
 
+/* ── LEAD SOURCE ────────────────────────────────────────────────────────────
+   Added 3 Dec 2026. The source lives on the MEASURE, not on the contract —
+   the contracts sheet has no such column — so a contract's source is the
+   source of the measure it came from, found by CRM code.
+
+   The feed carries six spellings of one channel: "Lemarche April2025",
+   "Lemarche Oct2025", "LemarcheMay026", "LemarcheOct.026", "Lemarche Oct024"
+   and "Lemarche023 Landing Page", 286 measures between them. Nabila's rule:
+   Le Marché is ONE source. They are folded together here rather than in the
+   feed, so the original value is never lost and a new event spelling needs no
+   code change — anything beginning "lemarche" or "le marche" lands in the
+   same bucket.
+
+   COVERAGE, stated plainly because the column will show gaps: of 399
+   contracts, 272 resolve by CRM code and 14 more by an unambiguous customer
+   name. 6 names match several sources and are left blank rather than guessed;
+   107 resolve to nothing at all. So roughly a quarter of the table reads "—".
+   That is a gap in the data, not in the lookup, and inventing a value for it
+   would quietly bias whichever channel got the benefit of the doubt. */
+
+const _LEAD_SRC_LABEL = {
+  'c.c': 'C.C', 'cc': 'C.C',
+  'walk-in': 'Walk-in', 'walk in': 'Walk-in', 'walkin': 'Walk-in',
+  'repeated': 'Repeated', 'referral': 'Referral', 'agent': 'Agent',
+  'whatsapp': 'WhatsApp', 'facebook': 'Facebook', 'instagram': 'Instagram',
+  'webmail': 'Webmail', 'google': 'Google'
+};
+
+function _leadSrcNorm(s) {
+  const raw = String(s == null ? '' : s).trim();
+  if (!raw) return '';
+  const k = raw.toLowerCase().replace(/[\s._-]+/g, ' ').trim();
+  if (k.indexOf('lemarche') === 0 || k.indexOf('le marche') === 0
+      || k.indexOf('le marché') === 0) return 'Le Marché';
+  return _LEAD_SRC_LABEL[k] || raw;
+}
+
+let _FU_SRC_INDEX = null;       // CRM code → source
+let _FU_SRC_NAME_INDEX = null;  // normalised customer name → source, or null if ambiguous
+
+function _fuSourceIndex() {
+  if (_FU_SRC_INDEX) return _FU_SRC_INDEX;
+  const idx = new Map();
+  const src = (typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || [];
+  if (!src.length) return idx;        // measures not loaded yet — do not cache empty
+  src.forEach(r => {
+    const code = String(r.orderCode || '').trim();
+    const s = _leadSrcNorm(r.source);
+    if (!s || !/^\d{3,7}$/.test(code)) return;
+    if (!idx.has(code)) idx.set(code, s);
+  });
+  _FU_SRC_INDEX = idx;
+  return idx;
+}
+
+/* Name fallback for the contracts that carry no usable CRM code. A name that
+   appears under two different sources is stored as null — one deliberate
+   blank beats a coin toss that moves a channel's numbers. */
+function _fuSourceNameIndex() {
+  if (_FU_SRC_NAME_INDEX) return _FU_SRC_NAME_INDEX;
+  const idx = new Map();
+  const src = (typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || [];
+  if (!src.length) return idx;
+  src.forEach(r => {
+    const key = arName(r.customer);
+    const s = _leadSrcNorm(r.source);
+    if (!key || !s) return;
+    if (!idx.has(key)) { idx.set(key, s); return; }
+    const cur = idx.get(key);
+    if (cur !== null && cur !== s) idx.set(key, null);   // ambiguous
+  });
+  _FU_SRC_NAME_INDEX = idx;
+  return idx;
+}
+
+function _fuLeadSource(c) {
+  const code = _fuCode(c);
+  if (code) {
+    const byCode = _fuSourceIndex().get(String(code).trim());
+    if (byCode) return byCode;
+  }
+  const byName = _fuSourceNameIndex().get(arName(c && c.name));
+  return byName || '';
+}
+
+/* Measures per source, the denominator for conversion. Counted from the same
+   rows the Measure Tracking page counts, so the two pages cannot disagree. */
+function _leadSrcMeasureTally(rows) {
+  const t = {};
+  (rows || []).forEach(r => {
+    const s = _leadSrcNorm(r.source) || 'Unknown';
+    t[s] = (t[s] || 0) + 1;
+  });
+  return t;
+}
+
+/* Rows for the Lead Source panel, built from the filtered measure set:
+   { source, measures, contracted, rate }. A source with no measures in the
+   current window is dropped rather than shown as 0/0, which would read as a
+   dead channel when it is really just outside the filter. */
+let _FU_SRC_ROWS = [];
+
+function _leadSrcRows() {
+  const src = (typeof filteredMeasures !== 'undefined' && filteredMeasures
+               && filteredMeasures.length)
+    ? filteredMeasures
+    : ((typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || []);
+  const agg = {};
+  src.forEach(r => {
+    const s = _leadSrcNorm(r.source) || 'Unknown';
+    if (!agg[s]) agg[s] = { source: s, measures: 0, contracted: 0 };
+    agg[s].measures++;
+    if (r._contracted) agg[s].contracted++;
+  });
+  return Object.values(agg)
+    .map(x => Object.assign(x, {
+      rate: x.measures ? +(x.contracted / x.measures * 100).toFixed(1) : 0
+    }))
+    .sort((a, b) => b.rate - a.rate || b.measures - a.measures);
+}
+
+function renderLeadSources() {
+  const host = document.getElementById('fu-leadsrc');
+  if (!host) return;
+
+  const rows = _leadSrcRows();
+  _FU_SRC_ROWS = rows;
+
+  const scopeEl = document.getElementById('fu-src-scope');
+  const totM = rows.reduce((n, x) => n + x.measures, 0);
+  const totC = rows.reduce((n, x) => n + x.contracted, 0);
+  if (scopeEl) {
+    scopeEl.textContent = totM
+      ? totM.toLocaleString() + ' measures · ' + totC.toLocaleString() + ' contracted · '
+        + (totM ? (totC / totM * 100).toFixed(1) : 0) + '% overall'
+      : '';
+  }
+
+  if (!rows.length) {
+    host.innerHTML = '<div style="color:var(--text2);font-size:12px;padding:12px 0">'
+                   + 'No measures in the current filter.</div>';
+    return;
+  }
+
+  // Ranked by conversion, so the best channel is the top line. The bar is
+  // scaled to the best rate rather than to 100, otherwise every bar is a stub
+  // and the differences that matter stop being visible.
+  const best = Math.max.apply(null, rows.map(r => r.rate)) || 1;
+  const MIN_N = 20;   // below this a rate is noise; it is shown, but greyed
+
+  host.innerHTML =
+    '<table style="width:100%;border-collapse:collapse">'
+    + '<thead><tr>'
+    + '<th style="text-align:left">Source</th>'
+    + '<th style="text-align:right;width:90px">Measures</th>'
+    + '<th style="text-align:right;width:90px">Contracted</th>'
+    + '<th style="text-align:right;width:84px">Conversion</th>'
+    + '<th style="width:36%"></th>'
+    + '</tr></thead><tbody>'
+    + rows.map(r => {
+        const col  = _LEAD_SRC_COLOUR[r.source] || 'var(--text2)';
+        const thin = r.measures < MIN_N;
+        const w    = Math.max(2, Math.round(r.rate / best * 100));
+        return '<tr' + (thin ? ' style="opacity:.55"' : '') + '>'
+          + '<td><span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:9px;'
+            + 'white-space:nowrap;border:1px solid ' + col + '55;color:' + col + '">'
+            + r.source + '</span></td>'
+          + '<td class="muted" style="text-align:right">' + r.measures.toLocaleString() + '</td>'
+          + '<td style="text-align:right">' + r.contracted.toLocaleString() + '</td>'
+          + '<td style="text-align:right;font-weight:700">' + r.rate.toFixed(1) + '%'
+            + (thin ? '<span title="Fewer than ' + MIN_N + ' measures — treat this rate as '
+                      + 'indicative only" style="margin-left:4px;cursor:help">*</span>' : '')
+            + '</td>'
+          + '<td><div style="background:var(--bg2);border-radius:5px;height:9px;overflow:hidden">'
+            + '<div style="width:' + w + '%;height:100%;background:' + col + '"></div></div></td>'
+          + '</tr>';
+      }).join('')
+    + '</tbody></table>'
+    + '<div style="font-size:10px;color:var(--text3);margin-top:10px;line-height:1.6">'
+    + 'Conversion is measures that reached a contract ÷ all measures from that source, '
+    + 'within the filters above. Counted from the measures feed, which carries a source '
+    + 'on 2,558 of 2,570 rows. The six Le Marché event spellings are one source. '
+    + 'Rows marked <strong>*</strong> have fewer than ' + MIN_N + ' measures.'
+    + '</div>';
+}
+
+function exportLeadSources() {
+  const rows = _FU_SRC_ROWS && _FU_SRC_ROWS.length ? _FU_SRC_ROWS : _leadSrcRows();
+  const head = ['Source', 'Measures', 'Contracted', 'Conversion %'];
+  // Leading apostrophe on anything a spreadsheet would read as a formula —
+  // the same guard the other exports on this portal use.
+  const safe = v => {
+    const s = String(v == null ? '' : v);
+    return /^[=+@-]/.test(s) ? "'" + s : s;
+  };
+  const csv = [head.join(',')].concat(
+    rows.map(r => [safe(r.source), r.measures, r.contracted, r.rate]
+      .map(v => '"' + String(v).replace(/"/g, '""') + '"').join(','))
+  ).join('\r\n');
+  // BOM so Excel on an Arabic Windows reads it as UTF-8.
+  const blob = new Blob(["﻿" + csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Kitchino_Lead_Source_Conversion.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function _fuNameIndex() {
   if (_FU_NAME_INDEX) return _FU_NAME_INDEX;
   const idx = new Map();
@@ -8635,6 +8866,26 @@ function _fuResolve(c) {
 }
 
 function _fuCode(c) { return _fuResolve(c).code; }
+
+/* Lead Source cell. A blank is shown as a plain dash with a tooltip saying
+   why, so nobody reads it as "this customer came from nowhere". */
+const _LEAD_SRC_COLOUR = {
+  'Walk-in':'#2e7d32', 'C.C':'#1565c0', 'Repeated':'#6a1b9a', 'Referral':'#00838f',
+  'Agent':'#ef6c00', 'WhatsApp':'#2e7d32', 'Le Marché':'#c2a15c',
+  'Facebook':'#1565c0', 'Instagram':'#ad1457', 'Webmail':'#455a64', 'Google':'#d84315'
+};
+
+function _fuSrcCell(c) {
+  const s = _fuLeadSource(c);
+  if (!s) {
+    return '<span class="muted" title="No measure could be matched to this '
+         + 'contract, so its source is unknown. Left blank rather than guessed.">—</span>';
+  }
+  const col = _LEAD_SRC_COLOUR[s] || 'var(--text2)';
+  return '<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:9px;'
+       + 'white-space:nowrap;border:1px solid ' + col + '55;color:' + col + '">'
+       + s + '</span>';
+}
 
 function _fuStageCell(c, sheetBadgeClass, sheetLabel) {
   const live = crmStage(_fuCode(c));
@@ -8950,7 +9201,7 @@ function renderFollowupTable() {
 
   let rowsHtml;
   if (dataStaged.length === 0) {
-    rowsHtml = `<tr><td colspan="11" style="text-align:center;color:var(--text2);padding:24px;">No results found${search ? ' for <strong style=\'color:var(--green)\'>"' + search + '"</strong>' : (_fuStageF !== 'all' ? ' at stage <strong style=\'color:var(--green)\'>' + _fuStageF + '</strong>' : '')}</td></tr>`;
+    rowsHtml = `<tr><td colspan="12" style="text-align:center;color:var(--text2);padding:24px;">No results found${search ? ' for <strong style=\'color:var(--green)\'>"' + search + '"</strong>' : (_fuStageF !== 'all' ? ' at stage <strong style=\'color:var(--green)\'>' + _fuStageF + '</strong>' : '')}</td></tr>`;
   } else {
     rowsHtml = dataStaged.map((c,i) => {
       // ── PRIORITY RULE (as specified by Nabila, Aug 2026) ────────────────
@@ -9041,6 +9292,7 @@ function renderFollowupTable() {
               style="cursor:pointer;border-bottom:1px dotted var(--border-strong)">${c.orderId}</span>
               ${_fuCrmLink(c)}</td>
         <td>${c.designer}</td>
+        <td>${_fuSrcCell(c)}</td>
         <td>${_fuStageCell(c, statusBadge, _crmLabel)}</td>
         <td class="muted">${c.date}</td>
         <td>${_ageCell}</td>
@@ -9163,6 +9415,12 @@ function renderFollowupTable() {
   // Rebuild the two charts against the same filtered set the cards just used.
   // This is the last thing the function does, so _FU_FILTERED is current.
   buildFollowupCharts();
+
+  // Lead Source reads filteredMeasures, not the contracts set, so it is not
+  // affected by anything above — but it has to move with the same filters, and
+  // this function is what every filter change calls. Guarded because the
+  // measures feed may land after the contracts one. (3 Dec 2026)
+  try { renderLeadSources(); } catch (e) { console.warn('[LeadSource]', e); }
 }
 
 function openFuCrmModal(label, key) {
