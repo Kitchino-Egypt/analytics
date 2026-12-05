@@ -1270,7 +1270,8 @@ const _KA_EPOCH = 1;
 // still grants the full portal. To add a role: hash the password (SHA-256)
 // and map it to a page key (see the nav data-page attributes).
 //   KitchinoInstall@2025      → Installation Follow-up + Customer/Order Journey
-//   KitchinoField@2027-3QLZRC → Measures Tracking + Installation  (5 Dec 2026)
+//   KitchinoField@2027-3QLZRC → Measures Tracking + Installation
+//                               + Customer/Order Journey          (5 Dec 2026)
 // Values are a comma-separated list of page keys.
 //
 // The random suffix on the newer password is deliberate. These are plain
@@ -1280,7 +1281,7 @@ const _KA_EPOCH = 1;
 // later — and never reuse the master password's style here.
 const _KA_ROLES = {
   'e8818e9a02824a46eb96b3130368a23436b584de69340e34db116c009bd988c5': 'instfollowup,journey',
-  '47b3b826f62891b5e96d8d678df5e86a33f30084a3b2ce686886890024d4da2d': 'measures,instfollowup'
+  '47b3b826f62891b5e96d8d678df5e86a33f30084a3b2ce686886890024d4da2d': 'measures,instfollowup,journey'
 };
 
 // ── LOGOUT ────────────────────────────────────────────────────────────────
@@ -11632,6 +11633,13 @@ function runJourneySearch(_retriesLeft) {
     return;
   }
 
+  // The CRM cache is fetched the same way, and for the same reason: this page
+  // may be the first one a role-limited user opens, so it cannot assume some
+  // other page already warmed the cache. crmHydrate is throttled and guards
+  // against re-entry, so calling it on every search is free. The repaint when
+  // the cache lands is wired in crmHydrate itself. (5 Dec 2026)
+  if (typeof crmHydrate === 'function') { try { crmHydrate(); } catch (e) {} }
+
   // Installation data is lazy-loaded only when the Installation Follow-up
   // page has been visited (_INST_DATA stays null until _instLoad() runs).
   // Journey shouldn't depend on visit order, so trigger it here directly.
@@ -11877,6 +11885,42 @@ function _renderJourneyTimeline(name, visits, contracts, installs, qCode) {
 
   const statusBadge = s => s === 'تعاقد' ? 'badge-teal' : s === 'مناقشة' ? 'badge-gold' : s === 'الغاء' ? 'badge-red' : 'badge-gold';
 
+  /* ── LIVE CRM STAGE ──────────────────────────────────────────────────────
+     Added 5 Dec 2026. Until today this page showed the stage typed into the
+     contracts sheet (`r.crm`) and nothing else, while every other page had
+     moved to the live CRM overlay months earlier. The sheet lags the CRM —
+     the stage is moved by hand and, as Nabila put it in October, "which is
+     late sometimes" — so a field user could read Production here on a project
+     the CRM already had in Shipping.
+
+     The live stage now leads. The sheet value is kept beside it ONLY when the
+     two disagree, labelled as the sheet's, because the disagreement is itself
+     worth seeing: it tells whoever reads it that the sheet needs updating.
+     Silently replacing one with the other would hide that.
+
+     When the CRM is not configured in this browser, crmStage returns nothing
+     and the card falls back to the sheet exactly as before — the page must
+     keep working without the sync, not show blanks. */
+  const _jStageCell = (code, sheetStage) => {
+    const live = (typeof crmStage === 'function') ? crmStage(code) : '';
+    if (!live) {
+      return '<b style="color:var(--text)">' + (sheetStage || '—') + '</b>'
+           + (sheetStage && typeof crmConfigured === 'function' && !crmConfigured()
+              ? ' <span style="font-size:9px;color:var(--text3)" title="The CRM source is not '
+                + 'set up in this browser, so this is the contracts sheet\'s value">sheet</span>'
+              : '');
+    }
+    let html = (typeof crmStageBadge === 'function') ? crmStageBadge(code)
+             : '<b style="color:var(--text)">' + live + '</b>';
+    const sheet = String(sheetStage || '').trim();
+    if (sheet && sheet.toLowerCase() !== String(live).toLowerCase()) {
+      html += ' <span style="font-size:9px;color:var(--text3)" title="The contracts sheet still '
+            + 'says this — the CRM has moved on. Worth updating the sheet.">sheet: '
+            + sheet + '</span>';
+    }
+    return html;
+  };
+
   const visitCard = r =>
     '<div style="border-left:3px solid var(--blue);padding:10px 14px;margin-bottom:8px;background:var(--bg2);border-radius:0 8px 8px 0">'
     + '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">'
@@ -11889,7 +11933,9 @@ function _renderJourneyTimeline(name, visits, contracts, installs, qCode) {
     + '<div>📡 Source: <b style="color:var(--text)">' + (r.source || '—') + '</b></div>'
     + '<div>🗂 Type: <b style="color:var(--text)">' + (r.orderType || '—') + '</b></div>'
     + '<div>💳 Payment: <b style="color:var(--text)">' + (r.paymentNote || (parseFloat(r.payment) > 0 ? 'Paid' : '—')) + '</b></div>'
-    + (r.orderCode ? '<div>🔖 Code: <b style="color:var(--text)">' + r.orderCode + '</b></div>' : '')
+    + (r.orderCode ? '<div>🔖 Code: '
+        + ((typeof crmCodeLink === 'function') ? crmCodeLink(r.orderCode)
+           : '<b style="color:var(--text)">' + r.orderCode + '</b>') + '</div>' : '')
     + (r.fastTrack ? '<div>⚡ <b style="color:#14b8a6">Fast Track</b></div>' : '')
     + '</div></div>';
 
@@ -11902,7 +11948,13 @@ function _renderJourneyTimeline(name, visits, contracts, installs, qCode) {
     + '<div style="font-size:12px;color:var(--text2);margin-top:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px">'
     + '<div>👤 Designer: <b style="color:var(--text)">' + (r.designer || '—') + '</b></div>'
     + '<div>🔖 Order ID: <b style="color:var(--text)">' + (r.orderId || '—') + '</b></div>'
-    + '<div>🏷 Stage: <b style="color:var(--text)">' + (r.crm || '—') + '</b></div>'
+    + (function(){
+        var code = (typeof _fuCode === 'function') ? _fuCode(r) : '';
+        return '<div>🏷 Stage: ' + _jStageCell(code, r.crm) + '</div>'
+             + (code ? '<div>🔗 CRM: '
+                 + ((typeof crmCodeLink === 'function') ? crmCodeLink(code) : code)
+                 + '</div>' : '');
+      })()
     + '<div>⏱ Age: <b style="color:var(--text)">' + (r.age || 0) + ' days</b></div>'
     + '<div>📊 Aging: <b style="color:var(--text)">' + (r.aging || '—') + '</b></div>'
     + '</div></div>';
@@ -11919,7 +11971,21 @@ function _renderJourneyTimeline(name, visits, contracts, installs, qCode) {
     + '<div style="font-size:12px;color:var(--text2);margin-top:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px">'
     + '<div>👤 Designer: <b style="color:var(--text)">' + (r.designer || '—') + '</b></div>'
     + '<div>🏷 Status: <b style="color:var(--text)">' + _measuresStageLabel(r.status) + '</b></div>'
-    + '<div>🔖 Code: <b style="color:var(--text)">' + (r.orderCode || '—') + '</b></div>'
+    // The live CRM stage, added 5 Dec 2026. For a customer with no contract
+    // row this is the only current picture of where the project actually is —
+    // the measures sheet only ever says تعاقد / مناقشة / الغاء.
+    + (function(){
+        var code = r.orderCode || r.code || '';
+        var live = (typeof crmStage === 'function') ? crmStage(code) : '';
+        return live ? '<div>🏷 CRM Stage: '
+                 + ((typeof crmStageBadge === 'function') ? crmStageBadge(code) : live)
+                 + '</div>' : '';
+      })()
+    + '<div>🔖 Code: '
+      + (r.orderCode
+          ? ((typeof crmCodeLink === 'function') ? crmCodeLink(r.orderCode)
+             : '<b style="color:var(--text)">' + r.orderCode + '</b>')
+          : '<b style="color:var(--text)">—</b>') + '</div>'
     + '</div>'
     + '<div style="font-size:10px;color:var(--text3);margin-top:6px">⚠ Not yet in Contracted Customers Follow-up — showing latest status from the visit log</div>'
     + '</div>';
@@ -13756,6 +13822,13 @@ function crmHydrate() {
       if (typeof renderMeasuresTable === 'function') renderMeasuresTable();
       if (typeof renderFollowupTable === 'function') renderFollowupTable();
       if (typeof vchRenderTable      === 'function') vchRenderTable();
+      // Journey shows the live stage too, as of 5 Dec 2026. Repaint only when
+      // a search is actually on screen — re-running it with an empty box
+      // would just rewrite the "search to begin" placeholder.
+      if (typeof runJourneySearch === 'function'
+          && (document.getElementById('journey-search') || {}).value) {
+        runJourneySearch(0);
+      }
       // What's New now compares live stages, so its count is only correct
       // once the cache is here. Recompute rather than leave a stale number.
       if (typeof updateWhatsNewBadge === 'function') updateWhatsNewBadge();
