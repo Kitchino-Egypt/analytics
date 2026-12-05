@@ -4702,11 +4702,15 @@ Commitment Accuracy</div></div></div><div dir="auto" style="font-size:15.5px;col
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center">
       <button class="btn-sm primary" onclick="payReqWhatsApp()">💬 Open in WhatsApp</button>
       <button class="btn-sm" onclick="payReqCopy()">📋 Copy text</button>
+      <button class="btn-sm" id="payreq-sent" onclick="payReqRecordSent()"
+        style="display:none;background:var(--green,#2e7d32);color:#fff;border-color:transparent">
+        ✓ Record as sent</button>
       <span id="payreq-warn" style="font-size:11px;color:var(--gold);margin-left:auto"></span>
     </div>
     <div style="font-size:10px;color:var(--text3);margin-top:12px;line-height:1.6">
       Opens WhatsApp with the message ready — it is never sent automatically.
-      Check the number and press send yourself.
+      Check the number and press send yourself, then press <b>Record as sent</b>
+      so the row shows when this customer was last asked.
     </div>
   </div>
 </div>
@@ -20771,7 +20775,7 @@ function _rdRenderPage() {
         <td style="padding:7px 10px"><span style="background:var(--card2);padding:2px 8px;border-radius:12px;font-size:11px">${r['Project Type']||'—'}</span></td>
         <td style="padding:7px 10px">${(r['Designer']||'—').replace(/^\t/,'')}</td>
         <td style="padding:7px 10px"><span style="${badge};padding:2px 10px;border-radius:12px;font-size:11px;font-weight:600${liveStage ? '' : ';border-bottom:1px dotted currentColor'}"${liveStage ? '' : ' title="From the Receivables sheet — this project was not found in the CRM"'}>${shown || '—'}</span>${_rdAgeTag(r, liveStage)}</td>
-        <td style="padding:7px 10px;color:var(--gold);font-weight:600">${due && due!=='0' ? due : '—'}<button onclick="openPayReq('${String(code).replace(/'/g,"\\'")}')" title="Payment request message for this customer" style="background:none;border:none;cursor:pointer;font-size:12px;opacity:.55;padding:0 0 0 6px">💬</button></td>
+        <td style="padding:7px 10px;color:var(--gold);font-weight:600">${due && due!=='0' ? due : '—'}<button onclick="openPayReq('${String(code).replace(/'/g,"\\'")}')" title="Payment request message for this customer" style="background:none;border:none;cursor:pointer;font-size:12px;opacity:.55;padding:0 0 0 6px">💬</button>${payReqCell(code)}</td>
         <td style="padding:7px 10px">${projNoteCell(code, r['Client Name'])}</td>
       </tr>`;
     }).join('');
@@ -20895,7 +20899,10 @@ function _payReqHonorific(name) {
   const first = words[i] || '';
   if (_PR_FEMALE.indexOf(first) >= 0) return 'السيدة';
   if (_PR_MALE.indexOf(first)   >= 0) return 'السيد';
-  return 'السيد / السيدة';   // unknown — say both rather than guess
+  // Unknown — say both rather than guess. Worded with أو, not a slash: the
+  // line already ends in " / " before the name, and "السيد / السيدة / محمد"
+  // reads as three people.
+  return 'السيد أو السيدة';
 }
 
 /* Coverage, measured not claimed. Run payReqGenderAudit() in the console:
@@ -20957,7 +20964,7 @@ function payReqBuild() {
   const amount = _payReqAmount(document.getElementById('payreq-amount')?.value);
 
   const msg =
-      _payReqHonorific(name) + ' ' + (name || '—') + '\n'
+      _payReqHonorific(name) + ' / ' + (name || '—') + '\n'
     + 'تحية طيبة وبعد،\n\n'
     + 'نفيدكم علماً بأن المبلغ المستحق على حضراتكم لدى شركة كيتشينو هو '
     + (amount || '—') + ' جنيه مصري.\n\n'
@@ -21000,6 +21007,13 @@ function openPayReq(code) {
   if (srcEl)  srcEl.textContent = '';
   if (txtEl)  { txtEl.value = ''; delete txtEl.dataset.touched; }
 
+  // "Record as sent" only has something to attach to when the modal was
+  // opened from a row. Opened blank, there is no project, so the button
+  // stays hidden rather than appearing and doing nothing.
+  _PAYREQ_CODE = String(code || '').trim();
+  const sentBtn = document.getElementById('payreq-sent');
+  if (sentBtn) { sentBtn.style.display = 'none'; sentBtn.textContent = '✓ Record as sent'; }
+
   // Prefilled from the row when opened from the 💬 button. Everything
   // prefilled is still editable, and the source of each value is stated
   // underneath so nobody sends a number they did not look at.
@@ -21037,6 +21051,71 @@ function closePayReq() {
   if (m) m.style.display = 'none';
 }
 
+/* ── RECORDING A REQUEST ────────────────────────────────────────────────────
+   Stored under its own key, 'PR:<code>', NOT the project's note key. A
+   payment request must never overwrite a note somebody wrote about the job.
+
+   Written only when the operator presses "Record as sent", which appears
+   after WhatsApp opens. Writing it when the WhatsApp button is pressed would
+   record an intention: open WhatsApp, get distracted, close it, and the row
+   would claim a customer had been asked for £459,901 when nobody asked them
+   anything. One extra click keeps the log true.
+
+   The date and amount are written into the note text, not left to the
+   record's own timestamp, so they survive a reload and are readable by anyone
+   who opens the notes sheet directly. */
+let _PAYREQ_CODE = '';
+
+function _payReqKey(code) { return 'PR:' + String(code == null ? '' : code).trim(); }
+
+async function payReqRecordSent() {
+  if (!_PAYREQ_CODE) return;
+  const name   = (document.getElementById('payreq-name')?.value || '').trim();
+  const amount = _payReqAmount(document.getElementById('payreq-amount')?.value);
+  const today  = new Date().toISOString().slice(0, 10);
+  const note   = 'طلب سداد £' + (amount || '—') + ' · ' + today;
+
+  const btn = document.getElementById('payreq-sent');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+
+  let ok = false;
+  try {
+    ok = await _postContractNote(_payReqKey(_PAYREQ_CODE), name, note, '');
+  } catch (e) { ok = false; }
+
+  if (btn) { btn.disabled = false; btn.textContent = ok ? '✓ Recorded' : '✓ Record as sent'; }
+  const warn = document.getElementById('payreq-warn');
+  if (warn) warn.textContent = ok ? '✓ recorded on the row'
+                                  : '⚠ could not save — the row will not show it';
+  // Repaint the table so the marker appears without a reload.
+  if (ok && typeof filterRdTable === 'function') { try { filterRdTable(); } catch (e) {} }
+}
+
+/* The marker on the Receivables row: 💬 5 Dec · £459,901, or nothing. */
+function payReqCell(code) {
+  const raw = String(code == null ? '' : code).trim();
+  if (!raw) return '';
+  const rec = (typeof CONTRACT_NOTES !== 'undefined' && CONTRACT_NOTES[_payReqKey(raw)]) || null;
+  const txt = rec && rec.note ? String(rec.note) : '';
+  if (!txt) return '';
+
+  const mDate = txt.match(/(\d{4})-(\d{2})-(\d{2})/);
+  const mAmt  = txt.match(/£\s*([\d,]+)/);
+  let when = '';
+  if (mDate) {
+    const d = new Date(mDate[0] + 'T00:00:00');
+    const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    when = d.getDate() + ' ' + MON[d.getMonth()];
+    const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days >= 0) when += ' · ' + (days === 0 ? 'today' : days + 'd ago');
+  }
+  const amt = mAmt ? ' · £' + mAmt[1] : '';
+  return '<div style="font-size:9px;color:var(--text3);margin-top:3px;white-space:nowrap"'
+       + ' title="Payment request sent from the portal. WhatsApp does not report'
+       + ' delivery or replies, so this records only that it was sent.">💬 '
+       + (when || 'sent') + amt + '</div>';
+}
+
 function payReqWhatsApp() {
   const phone = _payReqPhone(document.getElementById('payreq-phone')?.value);
   const text  = document.getElementById('payreq-text')?.value || '';
@@ -21049,6 +21128,11 @@ function payReqWhatsApp() {
   if (!text.trim()) { alert('The message is empty.'); return; }
   window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(text),
               '_blank', 'noopener');
+  // Now — and only now — offer to record it. The button appears after the
+  // chat has been opened, so pressing it is a statement that the message was
+  // actually sent.
+  const sentBtn = document.getElementById('payreq-sent');
+  if (sentBtn && _PAYREQ_CODE) sentBtn.style.display = '';
 }
 
 function payReqCopy() {
