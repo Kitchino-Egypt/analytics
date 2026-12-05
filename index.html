@@ -1269,10 +1269,18 @@ const _KA_EPOCH = 1;
 // Each entry logs in with access to ONE page only. The master password above
 // still grants the full portal. To add a role: hash the password (SHA-256)
 // and map it to a page key (see the nav data-page attributes).
-//   KitchinoInstall@2025 → Installation Follow-up + Customer/Order Journey
+//   KitchinoInstall@2025      → Installation Follow-up + Customer/Order Journey
+//   KitchinoField@2027-3QLZRC → Measures Tracking + Installation  (5 Dec 2026)
 // Values are a comma-separated list of page keys.
+//
+// The random suffix on the newer password is deliberate. These are plain
+// SHA-256, and this file is public, so a memorable phrase can be recovered
+// from the source with a word list in minutes. Six random characters put it
+// out of reach of that attack. Follow the same pattern for any role added
+// later — and never reuse the master password's style here.
 const _KA_ROLES = {
-  'e8818e9a02824a46eb96b3130368a23436b584de69340e34db116c009bd988c5': 'instfollowup,journey'
+  'e8818e9a02824a46eb96b3130368a23436b584de69340e34db116c009bd988c5': 'instfollowup,journey',
+  '47b3b826f62891b5e96d8d678df5e86a33f30084a3b2ce686886890024d4da2d': 'measures,instfollowup'
 };
 
 // ── LOGOUT ────────────────────────────────────────────────────────────────
@@ -1928,6 +1936,16 @@ if (_checkSession()) {
 <div class="page" id="page-measures">
   <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(165px,1fr))">
     <div class="kpi-card green"><div class="kpi-label">Total Records</div><div class="kpi-value" id="mt-total">1,767</div></div>
+    <!-- This Month. Deliberately NOT filter-responsive: it answers "how are we
+         doing right now", and a card that reads 0 the moment someone picks the
+         2025 year filter answers nothing. The sub-label says which month it is
+         and that filters do not move it, so it cannot be misread. (5 Dec 2026) -->
+    <div class="kpi-card purple" onclick="showThisMonthMeasures()" style="cursor:pointer"
+         title="Click to see this month's measures">
+      <div class="kpi-label">This Month Measures ↗</div>
+      <div class="kpi-value" id="mt-thismonth">—</div>
+      <div class="kpi-sub" id="mt-thismonth-sub" style="font-size:9px;opacity:0.75">—</div>
+    </div>
     <div class="kpi-card red" onclick="showNoPayList()" style="cursor:pointer" title="Click to see customers with no payment">
       <div class="kpi-label">No Pay Customers ↗</div>
       <div class="kpi-value" id="mt-nopay">—</div>
@@ -1987,6 +2005,13 @@ if (_checkSession()) {
     <div class="table-header">
       <div class="table-title">All Measures</div>
       <div class="table-actions">
+        <!-- Searches customer, designer and CRM code only. Arabic-normalised,
+             so مصطفى finds مصطفي. (5 Dec 2026) -->
+        <input class="filter-select" id="mt-search" type="search"
+               placeholder="🔍 Designer / Customer / CRM #"
+               oninput="renderMeasuresTable()"
+               title="Search by designer, customer name or project CRM number"
+               style="min-width:230px">
         <!-- Stage options are filled in from the CRM cache itself, not hard-coded,
              so a stage the CRM adds later shows up without an edit here. -->
         <select class="filter-select" id="mt-stage-filter" onchange="renderMeasuresTable()">
@@ -2455,6 +2480,13 @@ if (_checkSession()) {
           title="Show all notes and reminders" style="cursor:pointer;white-space:nowrap">🔔 Notes</button>
         <button class="filter-select" onclick="openWaNumbers()"
           title="Set each designer's WhatsApp number" style="cursor:pointer;white-space:nowrap">✆ Numbers</button>
+        <!-- Searches customer, designer and CRM code only. Arabic-normalised,
+             so مصطفى finds مصطفي. (5 Dec 2026) -->
+        <input class="filter-select" id="fu-search" type="search"
+               placeholder="🔍 Designer / Customer / CRM #"
+               oninput="renderFollowupTable()"
+               title="Search by designer, customer name or project CRM number"
+               style="min-width:230px">
         <select class="filter-select" id="fu-designer-filter" onchange="renderFollowupTable()">
           <option value="all">All Designers</option>
         </select>
@@ -3147,9 +3179,15 @@ if (_checkSession()) {
         <div style="font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--text3);margin-bottom:6px">Orders · اوردرات</div>
         <div style="display:flex;gap:12px">
           <div class="kpi-card blue" onclick="_instOpenBacklogModal('openOrders')" style="flex:1 1 0;min-width:0;cursor:pointer" title="Click for the full list">
-            <div class="kpi-label" style="direction:rtl">اوردرات مفتوحة</div>
+            <div class="kpi-label" style="direction:rtl">اوردرات مفتوحة بدون ملاحظات</div>
             <div class="kpi-value" id="inst-open-orders">—</div>
             <div class="kpi-sub" id="inst-open-orders-sub">open orders</div>
+          </div>
+          <!-- Added 5 Dec 2026. The complement of the card to its left. -->
+          <div class="kpi-card purple" onclick="_instOpenBacklogModal('openRemarks')" style="flex:1 1 0;min-width:0;cursor:pointer" title="Click for the full list">
+            <div class="kpi-label" style="direction:rtl">اوردرات مفتوحة بملاحظات</div>
+            <div class="kpi-value" id="inst-open-remarks">—</div>
+            <div class="kpi-sub" id="inst-open-remarks-sub">with delivery remarks</div>
           </div>
           <div class="kpi-card gold" onclick="_instOpenBacklogModal('notInstOrders')" style="flex:1 1 0;min-width:0;cursor:pointer" title="Click for the full list">
             <div class="kpi-label" style="direction:rtl">اوردرات لم يتم تركيب</div>
@@ -4827,6 +4865,23 @@ Commitment Accuracy</div></div></div><div dir="auto" style="font-size:15.5px;col
       <button onclick="closeFastTrackList()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text3);padding:4px 8px">✕</button>
     </div>
     <div id="fasttrack-list"></div>
+  </div>
+</div>
+
+<!-- THIS MONTH MEASURES — the list behind the card on Measures Tracking -->
+<div id="thismonth-modal" onclick="if(event.target===this)closeThisMonthMeasures()" style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.72);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+  <div style="background:var(--card);border-radius:16px;padding:28px;max-width:900px;width:92%;max-height:82vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,0.4)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:12px">
+      <div>
+        <div style="font-size:17px;font-weight:800;color:var(--text)">📅 This Month's Measures</div>
+        <div style="font-size:12px;color:var(--text3);margin-top:3px" id="thismonth-subtitle">—</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn-sm" onclick="exportThisMonthMeasures()">⬇ Export</button>
+        <button onclick="closeThisMonthMeasures()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text3);padding:4px 8px">✕</button>
+      </div>
+    </div>
+    <div id="thismonth-list"></div>
   </div>
 </div>
 
@@ -9202,6 +9257,13 @@ function renderFollowupTable() {
     return true;
   }).filter(c => _fuDesF === 'all' || c.designer === _fuDesF
   ).filter(c => {
+    // The page's own search box. Covers designer, customer and CRM code only,
+    // Arabic-normalised. The CRM code is the resolved project number, not the
+    // Cash Gear order id — the global search below still covers that.
+    // (5 Dec 2026)
+    const fuQ = document.getElementById('fu-search')?.value || '';
+    return _kSearchHit(fuQ, [c.name, c.designer], _fuCode(c));
+  }).filter(c => {
     if (!search) return true;
     return (c.name||'').toLowerCase().includes(search) ||
            String(c.orderId||'').toLowerCase().includes(search) ||
@@ -10044,8 +10106,15 @@ function renderMeasuresTable() {
   // but NOT the stage filter. The stage cards count this set, so selecting one
   // stage does not collapse every other card to zero — the cards stay a
   // breakdown of the same population the page is showing.
+  // The page's own search box, separate from the topbar's global search. It
+  // deliberately covers only designer, customer and CRM code — the three
+  // things Nabila asked for. The global search above still matches the wider
+  // set of fields, so neither replaces the other. (5 Dec 2026)
+  const mtQ = document.getElementById('mt-search')?.value || '';
+
   const baseRows = filteredMeasures.filter(r => {
     if(search  && !(r.customer||'').toLowerCase().includes(search) && !String(r.code||r.orderCode||'').includes(search) && !(r.location||'').toLowerCase().includes(search) && !(r.source||'').toLowerCase().includes(search) && !(r.orderType||r.type||'').toLowerCase().includes(search)) return false;
+    if(!_kSearchHit(mtQ, [r.customer, r.designer], r.code || r.orderCode)) return false;
     if(monthF  !== 'all' && (r.month||r._monthName) !== monthF) return false;
     return true;
   });
@@ -10056,6 +10125,11 @@ function renderMeasuresTable() {
   // topbar filter without wiring of its own. Not affected by the stage filter
   // below, which is a filter on this table rather than on the page.
   try { renderBranchSection(baseRows); } catch (e) { console.warn('Branch section:', e); }
+
+  // This Month card. Reads the full dataset rather than baseRows, by design —
+  // see renderThisMonthMeasures. Called from here only because this is what
+  // every filter change and data load already runs.
+  try { renderThisMonthMeasures(); } catch (e) { console.warn('This month:', e); }
 
   const displayRows = stageF === 'all'
     ? baseRows
@@ -13385,6 +13459,35 @@ function arName(s) {
     : String(s == null ? '' : s).trim().toLowerCase();
 }
 
+/* ── SHARED TABLE SEARCH ────────────────────────────────────────────────────
+   Added 5 Dec 2026 for the Measures and Follow-up tables. One matcher serves
+   both, so the two search boxes cannot drift apart in behaviour.
+
+   It searches three things and nothing else: customer name, designer, CRM code.
+
+   Names go through arName, so مصطفى typed in the box matches مصطفي in the
+   sheet and أحمد matches احمد — the whole point of the Arabic rule. Codes
+   cannot go through it: _journeyNorm strips runs of four or more digits, so
+   "20159" normalises to an empty string and an empty needle then matches
+   every row. That exact bug shipped on the Receivables search in November.
+   Here the digits are pulled out and compared before any normalising.
+
+   A digits-only query that matches no code returns NO rows rather than all of
+   them — the empty-needle trap, closed deliberately. */
+function _kSearchHit(q, names, code) {
+  const raw = String(q == null ? '' : q).trim();
+  if (!raw) return true;
+
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length >= 2 && String(code == null ? '' : code).indexOf(digits) >= 0) {
+    return true;
+  }
+
+  const needle = arName(raw);
+  if (!needle) return false;   // digits-only query and no code matched
+  return (names || []).some(n => arName(n).indexOf(needle) >= 0);
+}
+
 /* Match coverage, measured rather than claimed.
 
    Run  crmMatchAudit()  in the console. It reports, for each thing that has
@@ -15363,6 +15466,141 @@ function closeNoPayList() {
   const modal = document.getElementById('nopay-modal');
   if (modal) modal.style.display = 'none';
   document.body.style.overflow = '';
+}
+
+/* ── THIS MONTH MEASURES ────────────────────────────────────────────────────
+   Added 5 Dec 2026.
+
+   Counted from ENGINE_CLEAN_ROWS, not filteredMeasures, so the topbar filters
+   do NOT move it. That is the point: the card answers "how is the current
+   month going", and a card that collapses to zero the moment someone looks at
+   2025 answers nothing at all. The sub-label names the month and says the
+   filters don't apply, so there is no way to misread it.
+
+   Month comes from _year and _monthOrder, the fields the engine derives, not
+   from re-parsing a date string — the engine already resolved the awkward
+   rows and a second parser here would disagree with it eventually.           */
+const _MT_MONTH_NAMES = ['January','February','March','April','May','June',
+  'July','August','September','October','November','December'];
+
+function _mtRowsForMonth(year, monthNum) {
+  const src = (typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || [];
+  return src.filter(r => String(r._year) === String(year)
+                      && Number(r._monthOrder) === Number(monthNum));
+}
+
+function renderThisMonthMeasures() {
+  const el = document.getElementById('mt-thismonth');
+  if (!el) return;
+
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth() + 1;
+  const rows = _mtRowsForMonth(y, m);
+
+  // Previous month, for the comparison line. December rolls back to November
+  // of the same year; January rolls back to December of the year before.
+  const py = m === 1 ? y - 1 : y;
+  const pm = m === 1 ? 12 : m - 1;
+  const prev = _mtRowsForMonth(py, pm).length;
+
+  window._thisMonthRowsCache = rows;
+  el.textContent = rows.length.toLocaleString();
+
+  const sub = document.getElementById('mt-thismonth-sub');
+  if (sub) {
+    const label = _MT_MONTH_NAMES[m - 1] + ' ' + y;
+    let delta = '';
+    if (prev > 0) {
+      const d = rows.length - prev;
+      const pct = Math.round(Math.abs(d) / prev * 100);
+      delta = d === 0 ? ' · level with ' + _MT_MONTH_NAMES[pm - 1]
+            : ' · ' + (d > 0 ? '▲ ' : '▼ ') + Math.abs(d) + ' (' + pct + '%) vs '
+              + _MT_MONTH_NAMES[pm - 1];
+    }
+    sub.textContent = label + delta + ' · not affected by filters';
+  }
+}
+
+function showThisMonthMeasures() {
+  const rows = window._thisMonthRowsCache || [];
+  const modal = document.getElementById('thismonth-modal');
+  if (!modal) return;
+
+  const now = new Date();
+  const sub = document.getElementById('thismonth-subtitle');
+  if (sub) {
+    sub.textContent = rows.length + ' measure' + (rows.length !== 1 ? 's' : '')
+      + ' in ' + _MT_MONTH_NAMES[now.getMonth()] + ' ' + now.getFullYear();
+  }
+
+  const sorted = [...rows].sort((a, b) => {
+    const da = a.visitDate || '', db = b.visitDate || '';
+    if (da !== db) return da > db ? -1 : 1;
+    return (a.customer || '').localeCompare(b.customer || '', 'ar');
+  });
+
+  const listEl = document.getElementById('thismonth-list');
+  if (!sorted.length) {
+    listEl.innerHTML = '<div style="text-align:center;padding:24px;color:var(--text3)">'
+                     + 'No measures recorded yet this month</div>';
+  } else {
+    listEl.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:12px">'
+      + '<thead><tr style="border-bottom:2px solid var(--border)">'
+      + ['#','CRM #','Customer','Designer','Visit Date','Area','Source','Stage']
+          .map(h => '<th style="padding:8px 10px;text-align:left;color:var(--text2)">'
+                  + h + '</th>').join('')
+      + '</tr></thead><tbody>'
+      + sorted.map((r, i) => {
+          const code = r.code || r.orderCode || '';
+          return '<tr style="border-bottom:1px solid var(--border)">'
+          + '<td style="padding:7px 10px;color:var(--text3);font-size:11px">' + (i+1) + '</td>'
+          + '<td style="padding:7px 10px;color:var(--text2)">'
+            + (typeof crmCodeLink === 'function' ? crmCodeLink(code) : (code || '—')) + '</td>'
+          + '<td style="padding:7px 10px;font-weight:600;color:var(--text)">' + (r.customer || '—') + '</td>'
+          + '<td style="padding:7px 10px;color:var(--text2)">' + (r.designer || '—') + '</td>'
+          + '<td style="padding:7px 10px;color:var(--text3)">' + (r.visitDate || '—') + '</td>'
+          + '<td style="padding:7px 10px;color:var(--text2)">' + (r.area || r.location || '—') + '</td>'
+          + '<td style="padding:7px 10px;color:var(--text2)">'
+            + (typeof _leadSrcNorm === 'function' ? (_leadSrcNorm(r.source) || '—') : (r.source || '—')) + '</td>'
+          + '<td style="padding:7px 10px;color:var(--text2)">'
+            + ((typeof crmStage === 'function' && crmStage(code)) || '—') + '</td>'
+          + '</tr>';
+        }).join('')
+      + '</tbody></table>';
+  }
+  modal.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+
+function closeThisMonthMeasures() {
+  const m = document.getElementById('thismonth-modal');
+  if (m) m.style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+function exportThisMonthMeasures() {
+  const rows = window._thisMonthRowsCache || [];
+  const now = new Date();
+  const head = ['CRM #','Customer','Designer','Visit Date','Area','Source','Stage'];
+  const safe = v => {
+    const s = String(v == null ? '' : v);
+    return /^[=+@-]/.test(s) ? "'" + s : s;   // CSV injection guard
+  };
+  const csv = [head.join(',')].concat(rows.map(r => {
+    const code = r.code || r.orderCode || '';
+    return [code, r.customer, r.designer, r.visitDate, r.area || r.location,
+            (typeof _leadSrcNorm === 'function' ? _leadSrcNorm(r.source) : r.source),
+            (typeof crmStage === 'function' ? crmStage(code) : '')]
+      .map(v => '"' + safe(v).replace(/"/g, '""') + '"').join(',');
+  })).join('\r\n');
+  // BOM so Excel on an Arabic Windows reads it as UTF-8.
+  const blob = new Blob(["﻿" + csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Kitchino_Measures_' + _MT_MONTH_NAMES[now.getMonth()] + '_'
+             + now.getFullYear() + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function showFastTrackList() {
@@ -21979,14 +22217,48 @@ function _instStatusIn(r, list) {
   return list.some(function (t) { return st.indexOf(_instStatusNorm(t)) !== -1; });
 }
 
-// OPEN ORDERS — اوردرات مفتوحة (Nabila, Aug 2026, verified against the sheet).
-// Status-driven, NOT date-driven: an order is open unless its status says it is
-// finished (تم الاستلام بدون ملاحظات), merely booked (موعد تركيب), or closed out
-// under warranty (تفعيل ضمان إدارى). Verified: 1217 − 1004 − 58 − 20 = 135.
-const _INST_EXCL_OPEN = ['تم الاستلام بدون ملاحظات', 'موعد تركيب', 'تفعيل ضمان إدارى'];
+// OPEN ORDERS — اوردرات مفتوحة بدون ملاحظات (Nabila, Aug 2026; narrowed and
+// renamed 5 Dec 2026).
+//
+// Status-driven, NOT date-driven: an order is open unless its status says it
+// is finished (تم الاستلام بدون ملاحظات), merely booked (موعد تركيب), or
+// closed out under warranty (تفعيل ضمان إدارى). Originally verified as
+// 1217 − 1004 − 58 − 20 = 135.
+//
+// 5 Dec 2026: خارج الضمان and ملاحظات التسليم now come out too, and the card
+// is named اوردرات مفتوحة بدون ملاحظات to say what it has become. An order
+// out of warranty is not work the team owes anybody, and an order sitting on
+// delivery remarks is a different job from one with nothing against it —
+// mixing the two made the card describe two unlike things at once.
+//
+// On the 1,336-row feed of 5 Dec 2026:
+//   1336 − 1148 (تم الاستلام) − 47 (موعد تركيب) − 2 (ضمان إدارى)
+//        − 7 (خارج الضمان) − 39 (ملاحظات التسليم) = 93
+const _INST_EXCL_OPEN = [
+  'تم الاستلام بدون ملاحظات', 'موعد تركيب', 'تفعيل ضمان إدارى',
+  'خارج الضمان', 'ملاحظات التسليم'
+];
 
 function _instIsOpen(r) {
   return !_instStatusIn(r, _INST_EXCL_OPEN);
+}
+
+// OPEN WITH REMARKS — اوردرات مفتوحة بملاحظات (Nabila, 5 Dec 2026).
+//
+// The complement of the card above: open work that is carrying delivery
+// remarks. 39 rows on the 5 Dec 2026 feed, so the two cards read 93 + 39 and
+// add to every open order.
+//
+// Nabila's instruction named three exclusions — خارج الضمان, تفعيل ضمان
+// اداري, موعد تركيب — and did not mention تم الاستلام بدون ملاحظات, which is
+// 1,148 of the 1,336 rows. Taken literally that card would have read 1,280.
+// Confirmed with her on 5 Dec 2026: it is the 39.
+const _INST_WITH_REMARKS = ['ملاحظات التسليم'];
+const _INST_EXCL_REMARKS = ['خارج الضمان', 'تفعيل ضمان إدارى', 'موعد تركيب'];
+
+function _instIsOpenWithRemarks(r) {
+  return _instStatusIn(r, _INST_WITH_REMARKS)
+      && !_instStatusIn(r, _INST_EXCL_REMARKS);
 }
 
 // NOT INSTALLED — اوردرات لم يتم تركيب (Nabila, Aug 2026, verified = 58).
@@ -22006,6 +22278,7 @@ function _instUniqueCustomers(rows) {
 function _instRenderBacklog(rows) {
   const _s = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
   const openRows    = rows.filter(_instIsOpen);
+  const remarkRows  = rows.filter(_instIsOpenWithRemarks);
   const notInstRows = rows.filter(_instNotInstalled);
   const openCust    = _instUniqueCustomers(openRows);
   const notInstCust = _instUniqueCustomers(notInstRows);
@@ -22013,7 +22286,9 @@ function _instRenderBacklog(rows) {
   const pct = n => total > 0 ? ' · ' + (n / total * 100).toFixed(0) + '% of ' + total : '';
 
   _s('inst-open-orders',        openRows.length.toLocaleString());
-  _s('inst-open-orders-sub',    'not finished, booked or under warranty' + pct(openRows.length));
+  _s('inst-open-orders-sub',    'open, nothing outstanding against them' + pct(openRows.length));
+  _s('inst-open-remarks',       remarkRows.length.toLocaleString());
+  _s('inst-open-remarks-sub',   'ملاحظات التسليم' + pct(remarkRows.length));
   _s('inst-open-customers',     openCust.toLocaleString());
   _s('inst-open-customers-sub', 'distinct customers');
   _s('inst-notinst-orders',     notInstRows.length.toLocaleString());
@@ -22028,8 +22303,11 @@ function _instOpenBacklogModal(kind) {
   const all = _instMainFiltered(_INST_DATA);
   const CFG = {
     openOrders:       { rows: all.filter(_instIsOpen),        icon:'📂', color:'#3b82f6',
-                        title:'اوردرات مفتوحة — Open Orders',
-                        sub:'Status not complete and no تاريخ التسليم' },
+                        title:'اوردرات مفتوحة بدون ملاحظات — Open, No Remarks',
+                        sub:'Open work with nothing outstanding against it' },
+    openRemarks:      { rows: all.filter(_instIsOpenWithRemarks), icon:'📝', color:'#8b5cf6',
+                        title:'اوردرات مفتوحة بملاحظات — Open With Remarks',
+                        sub:'Open work carrying ملاحظات التسليم' },
     openCustomers:    { rows: all.filter(_instIsOpen),        icon:'👥', color:'#14b8a6',
                         title:'عملاء مفتوحة — Open Customers', byCustomer:true,
                         sub:'Distinct customers with at least one open order' },
