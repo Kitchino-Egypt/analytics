@@ -22744,15 +22744,22 @@ function _instIsOpen(r) {
 
 // OPEN WITH REMARKS — اوردرات مفتوحة بملاحظات (Nabila, 5 Dec 2026).
 //
-// The complement of the card above: open work that is carrying delivery
-// remarks. 39 rows on the 5 Dec 2026 feed, so the two cards read 93 + 39 and
-// add to every open order.
+// Open work carrying something outstanding. Started as ملاحظات التسليم alone
+// (39 rows); Nabila widened it the same day to the seven statuses below,
+// which is 130 rows on the 1,336-row feed of 5 Dec 2026.
 //
-// Nabila's instruction named three exclusions — خارج الضمان, تفعيل ضمان
-// اداري, موعد تركيب — and did not mention تم الاستلام بدون ملاحظات, which is
-// 1,148 of the 1,336 rows. Taken literally that card would have read 1,280.
-// Confirmed with her on 5 Dec 2026: it is the 39.
-const _INST_WITH_REMARKS = ['ملاحظات التسليم'];
+// NOTE ON THE OVERLAP, so nobody reads the two cards as a split: 92 of the 93
+// in اوردرات مفتوحة بدون ملاحظات are also counted here. That is not a bug in
+// either card — it is what the data says. Of 132 open orders, 130 carry one
+// of these seven statuses, so "open with nothing outstanding" is a category
+// with one project in it. The two cards answer overlapping questions on
+// purpose; they are not a partition and must not be added together.
+const _INST_WITH_REMARKS = [
+  'ملاحظات التسليم', 'استكمال تركيب', 'استلام العميل', 'تركيب رخام',
+  'متوقف طرف عميل', 'رخام طرف العميل', 'فنش'
+];
+// Kept as a guard. None of the seven above currently collides with these, but
+// an order that somehow carried both should not be counted as open work.
 const _INST_EXCL_REMARKS = ['خارج الضمان', 'تفعيل ضمان إدارى', 'موعد تركيب'];
 
 function _instIsOpenWithRemarks(r) {
