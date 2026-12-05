@@ -4660,11 +4660,64 @@ Commitment Accuracy</div></div></div><div dir="auto" style="font-size:15.5px;col
   </div>
 </div>
 
+<!-- PAYMENT REQUEST ---------------------------------------------------------
+     Three fields in, one Arabic message out. The message is editable before
+     it is sent: a standard wording is a starting point, not a straitjacket,
+     and the person sending it knows things this page does not. -->
+<div id="payreq-modal" onclick="if(event.target===this)closePayReq()"
+     style="display:none;position:fixed;inset:0;z-index:2200;background:rgba(0,0,0,0.72);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+  <div style="background:var(--card);border-radius:16px;padding:26px;max-width:620px;width:94%;max-height:88vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,0.4)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px;gap:12px">
+      <div>
+        <div style="font-size:17px;font-weight:800;color:var(--text)">💬 طلب سداد — Payment Request</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:3px">Fill the three fields; the message writes itself. Edit it freely before sending.</div>
+      </div>
+      <button onclick="closePayReq()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text3);padding:4px 8px">✕</button>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+      <div style="grid-column:1/-1">
+        <label style="font-size:11px;color:var(--text2);display:block;margin-bottom:4px">اسم العميل · Customer name</label>
+        <input id="payreq-name" oninput="payReqBuild()" type="text" dir="rtl"
+          style="width:100%;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px">
+      </div>
+      <div>
+        <label style="font-size:11px;color:var(--text2);display:block;margin-bottom:4px">رقم الموبايل · Phone</label>
+        <input id="payreq-phone" oninput="payReqBuild()" type="tel" placeholder="01xxxxxxxxx"
+          style="width:100%;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px">
+      </div>
+      <div>
+        <label style="font-size:11px;color:var(--text2);display:block;margin-bottom:4px">المبلغ المطلوب · Amount (EGP)</label>
+        <input id="payreq-amount" oninput="payReqBuild()" type="text" placeholder="0"
+          style="width:100%;padding:8px 11px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px">
+      </div>
+    </div>
+
+    <div id="payreq-src" style="font-size:10px;color:var(--text3);margin-bottom:10px;min-height:13px"></div>
+
+    <label style="font-size:11px;color:var(--text2);display:block;margin-bottom:4px">الرسالة · Message</label>
+    <textarea id="payreq-text" dir="rtl" rows="11"
+      style="width:100%;padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;line-height:1.9;font-family:inherit;resize:vertical"></textarea>
+
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center">
+      <button class="btn-sm primary" onclick="payReqWhatsApp()">💬 Open in WhatsApp</button>
+      <button class="btn-sm" onclick="payReqCopy()">📋 Copy text</button>
+      <span id="payreq-warn" style="font-size:11px;color:var(--gold);margin-left:auto"></span>
+    </div>
+    <div style="font-size:10px;color:var(--text3);margin-top:12px;line-height:1.6">
+      Opens WhatsApp with the message ready — it is never sent automatically.
+      Check the number and press send yourself.
+    </div>
+  </div>
+</div>
+
     <!-- Filters + Table -->
     <div class="chart-card" style="margin-bottom:22px">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
         <div style="font-size:13px;font-weight:700;color:var(--text)">Orders</div>
-        <button class="btn-sm primary" onclick="openStoreAging()" style="margin-left:auto"
+        <button class="btn-sm" onclick="openPayReq()" style="margin-left:auto"
+          title="Build a payment request message for a customer">💬 Payment Request</button>
+        <button class="btn-sm primary" onclick="openStoreAging()"
           title="How long each order has been sitting in the store">📦 Store Aging Report</button>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px">
@@ -11970,7 +12023,13 @@ function _renderJourneyTimeline(name, visits, contracts, installs, qCode) {
     + '</div>'
     + '<div style="font-size:12px;color:var(--text2);margin-top:6px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px">'
     + '<div>👤 Designer: <b style="color:var(--text)">' + (r.designer || '—') + '</b></div>'
-    + '<div>🏷 Status: <b style="color:var(--text)">' + _measuresStageLabel(r.status) + '</b></div>'
+    // Labelled "Measure outcome", not "Status". This field holds only تعاقد /
+    // مناقشة / الغاء — whether the visit converted — and sitting beside a live
+    // CRM Stage of Store it read as a contradiction: "Contracted" next to
+    // "Store" looks like two answers to one question. It is two answers to two
+    // questions. (5 Dec 2026, after Nabila spotted it on order 20509)
+    + '<div title="Whether this measure visit converted — not the project\'s current stage">'
+      + '🏷 Measure outcome: <b style="color:var(--text)">' + _measuresStageLabel(r.status) + '</b></div>'
     // The live CRM stage, added 5 Dec 2026. For a customer with no contract
     // row this is the only current picture of where the project actually is —
     // the measures sheet only ever says تعاقد / مناقشة / الغاء.
@@ -20712,7 +20771,7 @@ function _rdRenderPage() {
         <td style="padding:7px 10px"><span style="background:var(--card2);padding:2px 8px;border-radius:12px;font-size:11px">${r['Project Type']||'—'}</span></td>
         <td style="padding:7px 10px">${(r['Designer']||'—').replace(/^\t/,'')}</td>
         <td style="padding:7px 10px"><span style="${badge};padding:2px 10px;border-radius:12px;font-size:11px;font-weight:600${liveStage ? '' : ';border-bottom:1px dotted currentColor'}"${liveStage ? '' : ' title="From the Receivables sheet — this project was not found in the CRM"'}>${shown || '—'}</span>${_rdAgeTag(r, liveStage)}</td>
-        <td style="padding:7px 10px;color:var(--gold);font-weight:600">${due && due!=='0' ? due : '—'}</td>
+        <td style="padding:7px 10px;color:var(--gold);font-weight:600">${due && due!=='0' ? due : '—'}<button onclick="openPayReq('${String(code).replace(/'/g,"\\'")}')" title="Payment request message for this customer" style="background:none;border:none;cursor:pointer;font-size:12px;opacity:.55;padding:0 0 0 6px">💬</button></td>
         <td style="padding:7px 10px">${projNoteCell(code, r['Client Name'])}</td>
       </tr>`;
     }).join('');
@@ -20723,6 +20782,289 @@ function _rdRenderPage() {
   document.getElementById('rd-page-label').textContent  = `${_rdCurrentPage} / ${pages}`;
   document.getElementById('rd-prev').disabled = _rdCurrentPage <= 1;
   document.getElementById('rd-next').disabled = _rdCurrentPage >= pages;
+}
+
+/* ══ PAYMENT REQUEST ═══════════════════════════════════════════════════════
+   Added 5 Dec 2026. Three fields in — name, phone, amount — one Arabic
+   message out, opened in WhatsApp for the sender to check and send.
+
+   DECISIONS WORTH KNOWING:
+
+   Nothing is sent automatically. The link opens WhatsApp with the text ready;
+   a human presses send. An automated money message to the wrong number is not
+   a bug you can take back.
+
+   The message carries no bank details, by Nabila's instruction (5 Dec 2026):
+   it states the amount and asks the customer to arrange payment. Payment
+   instructions in a forwardable WhatsApp message are also how impersonation
+   starts, so this is the safer default as well as the asked-for one.
+
+   The text is editable before sending. A standard wording is a starting
+   point — whoever sends it knows things this page does not.
+
+   The amount is NEVER auto-corrected. If the box says 1,500 the message says
+   1,500. The only transformation is thousands separators for readability;
+   the digits are the operator's.                                            */
+
+/* ── HONORIFIC ──────────────────────────────────────────────────────────────
+   السيد for a man, السيدة for a woman, السادة for an office or company.
+
+   Built from the 368 distinct first names actually in the Kitchino book on
+   5 Dec 2026, not from a rule about word endings. Endings do not work in
+   Arabic: أسامة, حمزة and معاوية are men whose names end in ة, and مصطفى and
+   يحيى are men whose names end in ى. A rule like that would mis-address real
+   customers on this list.
+
+   WHEN IT CANNOT TELL, IT SAYS BOTH. An unknown name falls back to
+   "السيد / السيدة" rather than picking the likelier one. Getting a customer's
+   gender wrong in a message asking them for money is a worse failure than
+   looking slightly clerical, and a wrong guess is invisible to the sender
+   while "both" is obviously editable. Genuinely ambiguous names — نور, وسام,
+   جهاد, زين, نضال — are deliberately in NEITHER list for the same reason.
+
+   To extend: add the first name, in its folded form (ة→ه, ى→ي, أ→ا,
+   lowercase), to the right string below. Run payReqGenderAudit() in the
+   console to see current coverage and the unresolved names by frequency. */
+
+var _PR_FEMALE = ('هبه اسماء ساره ايمان مريم انجي منار ريهام مروه منال اميره نهال مني '
+  + 'مها حنان غاده هدير عزه نسرين شيماء لينا اماني داليا جيهان رشا سحر ناديه رباب '
+  + 'رودينا ردينا شريهان كرستينا كريستين مي ندي ايه لمياء لميا سلمي سمر ميس نجود '
+  + 'ياسمين رنا سلوي نيره عبير هند جوزفين جوستين جوستينا عائشه لبني ولاء ناريمان '
+  + 'ابتسام ديانا يسرا رحاب امل امال راندا نورا نانسي ضحي منه اروي ايناس زينب ماهي '
+  + 'ميرفت رولا هدي علا لميس ميرا الشيماء دانا ريم هديل دارين سماح شذي هويدا ريما '
+  + 'فاطمه ميرنا سلسبيل سالي بسنت سيلفانا خديجه احلام فريده لما دينا نغم سهير يارا '
+  + 'نسمه نيفين نرمين نيرمين رحمه مايسون تسنيم هانيا نجلاء نجوي امنيه ناردين هايدي '
+  + 'نوران كاثيرين رضوي جيلان هاجر نيللي الهام عبله هاله ايتن مارتينا راعوث ماريت '
+  + 'بسمه نهي ساندرا جومانه نورهان شدن ماري جويل علياء سهام '
+  + 'marwa noha zeina marian shahdan nevine radwa shadwa manall fatma eman reham '
+  + 'norhan rania shaimaa shimaa ebtsam nsren rodainaa mai nagla ghada mera irina '
+  + 'lamiaa tina reem seniora dina sara sarah nour hoda heba yasmin yasmine').split(/\s+/);
+
+var _PR_MALE = ('محمد احمد محمود عمر تامر عمرو اسلام مصطفي علاء هاني حسام علي وليد '
+  + 'طارق ايمن هشام خالد سامح مينا جورج سيد اشرف عصام شادي نبيل اسامه هيثم رامي '
+  + 'حازم ابراهيم شريف حسن مايكل عبدالله كريم زياد عبدالرحمن صالح غسان جون يوسف '
+  + 'وائل صلاح ادهم مسعد ايهاب بكر جمال ماجد مازن ناجي جابر ماهر نعمان مؤمن سعيد '
+  + 'ميلاد ضياء بلال ياسر عادل كيرلوس كيرلس مرقص مرقس عزت منير الفير معتز كمال '
+  + 'اكرم فارس توماس يحيي محب حامد جاسر عماد امير انس موسي عاطف بشوي ميشيل رالف '
+  + 'معتصم حماده حاتم مكس سيف يسري نادر عزيز رامز عمران هادي قيص بهاء محسن بسام '
+  + 'رجب مبارك رفعت جان باسل حلمي دسوقي ايريك عبده حسين الشاذلي رزق سرور جرجس '
+  + 'صبري سعد بدوي مامون عبدالمنعم سليم مهاب ستيفن عبداللطيف سامي راشد ناصر امجد '
+  + 'سهيل شهاب فادي سامر جوزيف فايز عبد عبدالعزيز مصطفى '
+  + 'ahmed mohamed mohamad mahmoud essam ayman sheref hany sherief ali anas sayed '
+  + 'omar samir amr shady osama tarek tamer ashraf yaser abdullah ibrahem ibrahim '
+  + 'atef reffat george yassien moustafa keith huber wolfgang fahd mohie diyaa '
+  + 'karim hassan khaled').split(/\s+/);
+
+// Titles that carry their own gender, checked before the name itself.
+var _PR_TITLE_F = ['مدام', 'مهندسه', 'دكتوره', 'الاستاذه', 'استاذه', 'mrs', 'ms', 'miss'];
+// 'السيد' is here as both a title and a given name — it is used as a first
+// name in Egypt, and either way the person is male.
+var _PR_TITLE_M = ['اللواء', 'العقيد', 'المستشار', 'ابونا', 'قبطان', 'كابتن', 'الاستاذ',
+                   'استاذ', 'مهندس', 'شيخ', 'السيد', 'mr'];
+// Titles that say nothing about gender — skip them and read the next word.
+var _PR_TITLE_N = ['د', 'م', 'دكتور', 'eng', 'dr', 'prof', 'capt'];
+// An organisation, not a person.
+var _PR_ORG = ['مكتب', 'شركه', 'شركة', 'منظمه', 'عماره', 'عمارة', 'مؤسسه', 'جمعيه',
+               'مصنع', 'فندق', 'بنك', 'company', 'co', 'office', 'group', 'hotel'];
+
+function _payReqHonorific(name) {
+  const n = (typeof arName === 'function') ? arName(name) : String(name || '').toLowerCase().trim();
+  if (!n) return 'السيد / السيدة';
+
+  // Trailing punctuation is stripped per word. arName leaves the full stop
+  // alone, so "د." and "Mrs." arrived here as tokens that matched nothing and
+  // sent 25 real customers to the both-genders fallback. (found in testing,
+  // 5 Dec 2026)
+  const words = n.split(' ').map(w => w.replace(/[.،,:;]+$/, '')).filter(Boolean);
+  if (!words.length) return 'السيد / السيدة';
+
+  // An office or company anywhere in the name wins: مكتب مي سعد is an office,
+  // whatever مي is.
+  if (words.some(w => _PR_ORG.indexOf(w) >= 0)) return 'السادة';
+
+  // Walk past any titles to reach the actual first name, taking the title's
+  // own gender if it has one.
+  let i = 0;
+  while (i < words.length) {
+    const w = words[i];
+    if (_PR_TITLE_F.indexOf(w) >= 0) return 'السيدة';
+    if (_PR_TITLE_M.indexOf(w) >= 0) return 'السيد';
+    if (_PR_TITLE_N.indexOf(w) >= 0) { i++; continue; }
+    break;
+  }
+  const first = words[i] || '';
+  if (_PR_FEMALE.indexOf(first) >= 0) return 'السيدة';
+  if (_PR_MALE.indexOf(first)   >= 0) return 'السيد';
+  return 'السيد / السيدة';   // unknown — say both rather than guess
+}
+
+/* Coverage, measured not claimed. Run payReqGenderAudit() in the console:
+   it reports how many customer names resolve to a single honorific and lists
+   the unresolved ones by frequency, which is the list worth extending. */
+function payReqGenderAudit() {
+  const src = (typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || [];
+  const tally = { 'السيد':0, 'السيدة':0, 'السادة':0, 'unresolved':0 };
+  const unknown = {};
+  src.forEach(r => {
+    const h = _payReqHonorific(r.customer);
+    if (h === 'السيد / السيدة') {
+      tally.unresolved++;
+      const w = (arName(r.customer).split(' ')[0] || '?');
+      unknown[w] = (unknown[w] || 0) + 1;
+    } else tally[h]++;
+  });
+  const total = src.length || 1;
+  console.log('Honorific coverage:', tally,
+              ((total - tally.unresolved) / total * 100).toFixed(1) + '% resolved');
+  console.table(Object.entries(unknown).sort((a, b) => b[1] - a[1]).slice(0, 40));
+  return tally;
+}
+
+function _payReqPhone(raw) {
+  // Egyptian mobile → wa.me form (20xxxxxxxxxx). Returns '' when it cannot be
+  // made sense of, rather than guessing — a plausible-but-wrong number is
+  // worse than an empty one, because it will actually deliver, to a stranger.
+  let d = String(raw == null ? '' : raw).replace(/\D/g, '');
+  if (!d) return '';
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (d.indexOf('20') === 0 && d.length >= 12) return d;   // already +20
+  if (d.indexOf('0') === 0)  d = d.slice(1);               // local 01x → 1x
+  if (d.length === 10 && d.indexOf('1') === 0) return '20' + d;
+  return '';   // not an Egyptian mobile we recognise
+}
+
+function _payReqAmount(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  // A minus anywhere is rejected outright rather than stripped. Stripping it
+  // turned "-50" into "50" and would have put a positive demand in front of a
+  // customer who is owed money. A credit is not a payment request.
+  if (/-/.test(s)) return '';
+  const d = s.replace(/[^\d.]/g, '');
+  if (!d) return '';
+  const n = parseFloat(d);
+  if (!isFinite(n) || n <= 0) return '';
+  // Piastres are shown as two digits or not at all — "459,901.5" reads like a
+  // truncation and invites a query about the missing digit.
+  const hasFraction = Math.round(n * 100) % 100 !== 0;
+  return n.toLocaleString('en-US', hasFraction
+    ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+    : { maximumFractionDigits: 0 });
+}
+
+function payReqBuild() {
+  const name   = (document.getElementById('payreq-name')?.value   || '').trim();
+  const phone  = (document.getElementById('payreq-phone')?.value  || '').trim();
+  const amount = _payReqAmount(document.getElementById('payreq-amount')?.value);
+
+  const msg =
+      _payReqHonorific(name) + ' ' + (name || '—') + '\n'
+    + 'تحية طيبة وبعد،\n\n'
+    + 'نفيدكم علماً بأن المبلغ المستحق على حضراتكم لدى شركة كيتشينو هو '
+    + (amount || '—') + ' جنيه مصري.\n\n'
+    + 'برجاء التكرم بترتيب سداد المبلغ في أقرب وقت ممكن، '
+    + 'وذلك لتنسيق مواعيد التوريد والتركيب، '
+    + 'وفي حالة وجود أي استفسار يسعدنا تواصلكم معنا.\n\n'
+    + 'شاكرين لكم حسن تعاونكم،\n'
+    + 'إدارة التعاقدات والمتابعة — كيتشينو';
+
+  const box = document.getElementById('payreq-text');
+  // Only overwrite while the operator has not edited it themselves. Once they
+  // have typed in the box, their wording wins and the fields stop clobbering
+  // it — losing someone's edit because they corrected a digit is unforgivable.
+  if (box && !box.dataset.touched) box.value = msg;
+
+  const warn = document.getElementById('payreq-warn');
+  if (warn) {
+    const problems = [];
+    if (!name)   problems.push('name');
+    if (!amount) problems.push('amount');
+    if (phone && !_payReqPhone(phone)) problems.push('phone not recognised');
+    else if (!phone) problems.push('phone');
+    warn.textContent = problems.length ? '⚠ ' + problems.join(' · ') : '';
+  }
+}
+
+function openPayReq(code) {
+  const modal = document.getElementById('payreq-modal');
+  if (!modal) return;
+
+  const nameEl = document.getElementById('payreq-name');
+  const phEl   = document.getElementById('payreq-phone');
+  const amEl   = document.getElementById('payreq-amount');
+  const srcEl  = document.getElementById('payreq-src');
+  const txtEl  = document.getElementById('payreq-text');
+
+  if (nameEl) nameEl.value = '';
+  if (phEl)   phEl.value   = '';
+  if (amEl)   amEl.value   = '';
+  if (srcEl)  srcEl.textContent = '';
+  if (txtEl)  { txtEl.value = ''; delete txtEl.dataset.touched; }
+
+  // Prefilled from the row when opened from the 💬 button. Everything
+  // prefilled is still editable, and the source of each value is stated
+  // underneath so nobody sends a number they did not look at.
+  if (code) {
+    const row = (typeof _RD_DATA !== 'undefined' && _RD_DATA)
+      ? _RD_DATA.find(r => String(_rdCode(r)) === String(code)) : null;
+    const notes = [];
+    if (row) {
+      if (nameEl) nameEl.value = (row['Client Name'] || '').trim();
+      const due = String(row['Due Amount'] || '').replace(/[^\d.]/g, '');
+      if (amEl && due) amEl.value = due;
+      notes.push('name and amount from the Receivables sheet');
+    }
+    const rec = (typeof crmOf === 'function') ? crmOf(code) : null;
+    if (rec && rec.customerPhone && phEl) {
+      phEl.value = String(rec.customerPhone).trim();
+      notes.push('phone from the CRM — check it before sending');
+    } else {
+      notes.push('no phone on file — type it in');
+    }
+    if (srcEl) srcEl.textContent = 'Project ' + code + ' · ' + notes.join(' · ');
+  }
+
+  payReqBuild();
+  modal.style.display = 'flex';
+  if (txtEl && !txtEl._payreqBound) {
+    txtEl.addEventListener('input', function () { this.dataset.touched = '1'; });
+    txtEl._payreqBound = true;
+  }
+  setTimeout(() => { if (nameEl && !nameEl.value) nameEl.focus(); }, 60);
+}
+
+function closePayReq() {
+  const m = document.getElementById('payreq-modal');
+  if (m) m.style.display = 'none';
+}
+
+function payReqWhatsApp() {
+  const phone = _payReqPhone(document.getElementById('payreq-phone')?.value);
+  const text  = document.getElementById('payreq-text')?.value || '';
+  if (!phone) {
+    alert('That phone number is not a recognised Egyptian mobile.\n\n'
+        + 'Expected 01xxxxxxxxx, or the same number with +20.\n'
+        + 'Nothing has been opened — check the number first.');
+    return;
+  }
+  if (!text.trim()) { alert('The message is empty.'); return; }
+  window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(text),
+              '_blank', 'noopener');
+}
+
+function payReqCopy() {
+  const text = document.getElementById('payreq-text')?.value || '';
+  if (!text.trim()) return;
+  const done = () => {
+    const w = document.getElementById('payreq-warn');
+    if (w) { const old = w.textContent; w.textContent = '✓ copied';
+             setTimeout(() => { w.textContent = old; }, 1600); }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => {});
+  } else {
+    const ta = document.getElementById('payreq-text');
+    ta.select(); try { document.execCommand('copy'); done(); } catch (e) {}
+  }
 }
 
 // ── Installation status modal ────────────────────────────────────────────────
