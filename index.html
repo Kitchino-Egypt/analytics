@@ -9455,6 +9455,13 @@ function renderFollowupTable() {
           <button onclick="waSendOrder('${escId}')" title="Message the designer on WhatsApp"
             style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;
                    font-size:13px;line-height:1;padding:4px 7px;color:var(--positive)">✆</button>
+          <!-- Payment request, same tool as the Receivables page. Added
+               10 Dec 2026. Shown only where the contract resolves to a CRM
+               code, since the request is recorded against the project. -->
+          ${_fuCode(c) ? `<button onclick="openPayReq('${String(_fuCode(c)).replace(/'/g,"\\'")}','${escName}')"
+            title="Payment request message for this customer"
+            style="background:none;border:1px solid var(--border);border-radius:6px;cursor:pointer;
+                   font-size:13px;line-height:1;padding:4px 7px;margin-right:4px;color:var(--gold)">💬</button>` : ''}
         </td>
       </tr>`;
     }).join('');
@@ -20991,7 +20998,18 @@ function payReqBuild() {
   }
 }
 
-function openPayReq(code) {
+/* `fallbackName` lets the Contracted Customers Follow-up page open this same
+   tool. That page knows the customer but not the balance: balances live in
+   the Receivables feed, which is behind its own passcode.
+
+   The amount is therefore prefilled ONLY when the Receivables page has been
+   unlocked in this browser this session, because that is the only way
+   _RD_DATA is in memory. That is not a limitation to work around — it is the
+   gate doing its job. Fetching the balance here would hand a confidential
+   figure to anyone with portal access, which is exactly what the passcode
+   exists to prevent. Where it cannot prefill, it says so and the amount is
+   typed by hand. (10 Dec 2026) */
+function openPayReq(code, fallbackName) {
   const modal = document.getElementById('payreq-modal');
   if (!modal) return;
 
@@ -21026,6 +21044,11 @@ function openPayReq(code) {
       const due = String(row['Due Amount'] || '').replace(/[^\d.]/g, '');
       if (amEl && due) amEl.value = due;
       notes.push('name and amount from the Receivables sheet');
+    } else if (fallbackName) {
+      // Opened from Follow-up without Receivables unlocked.
+      if (nameEl) nameEl.value = String(fallbackName).trim();
+      notes.push('name from the contract · <b>type the amount</b> — balances '
+               + 'need the Receivables passcode');
     }
     const rec = (typeof crmOf === 'function') ? crmOf(code) : null;
     if (rec && rec.customerPhone && phEl) {
@@ -21034,7 +21057,9 @@ function openPayReq(code) {
     } else {
       notes.push('no phone on file — type it in');
     }
-    if (srcEl) srcEl.textContent = 'Project ' + code + ' · ' + notes.join(' · ');
+    // innerHTML, not textContent: the note can carry a <b> round the part
+    // that needs doing by hand.
+    if (srcEl) srcEl.innerHTML = 'Project ' + code + ' · ' + notes.join(' · ');
   }
 
   payReqBuild();
