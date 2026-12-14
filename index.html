@@ -2027,7 +2027,7 @@ if (_checkSession()) {
         <select class="filter-select" id="mt-month-filter" onchange="renderMeasuresTable()">
           <option value="all">All Months</option>
         </select>
-        <button class="btn-sm primary" onclick="exportTable('measures-table')">⬇ Excel Export</button>
+        <button class="btn-sm primary" onclick="exportMeasuresTable()">⬇ Excel Export</button>
       </div>
     </div>
 
@@ -10252,12 +10252,21 @@ function renderMeasuresTable() {
   // every filter change and data load already runs.
   try { renderThisMonthMeasures(); } catch (e) { console.warn('This month:', e); }
 
+  /* Published for the export. exportTable() reads the rendered DOM, and this
+     table is paginated at 50 rows, so that button silently produced a 50-row
+     file while looking like a full export — found 14 Dec 2026 when a "full
+     measures export" arrived carrying 50 of 2,599 rows. exportMeasuresTable()
+     uses this array instead, so what you download is what the filters select,
+     not what happens to be on screen. */
+  window._MT_DISPLAY_ROWS = null;   // set just below, once displayRows exists
+
   const displayRows = stageF === 'all'
     ? baseRows
     : baseRows.filter(r => {
         const s = crmStage(r.code || r.orderCode);
         return stageF === '(none)' ? !s : s === stageF;
       });
+  window._MT_DISPLAY_ROWS = displayRows;
 
   // ── No Pay: customers not marked "Paid" in استثناءات سداد (column J) ──────
   // Column J is the source of truth for whether a customer paid — NOT the
@@ -14057,6 +14066,46 @@ function exportTable(tableId) {
   a.href = URL.createObjectURL(blob);
   a.download = 'kitchino_export_'+new Date().toISOString().split('T')[0]+'.csv';
   a.click();
+}
+
+/* The measures table's own export. Built from the filtered row array rather
+   than the rendered DOM, because that table is paginated at 50 rows and
+   exportTable() above copies what is on screen — which meant the Excel Export
+   button produced a 50-row file out of 2,599 and gave no sign of it.
+   (14 Dec 2026)
+
+   Any other paginated table wired to exportTable() has the same flaw. */
+function exportMeasuresTable() {
+  const rows = (typeof window._MT_DISPLAY_ROWS !== 'undefined' && window._MT_DISPLAY_ROWS)
+             || [];
+  if (!rows.length) { alert('Nothing to export — the current filters select no rows.'); return; }
+
+  const head = ['Order Code','Customer','Designer','Visit Date','Month','Source',
+                'Order Type','Area','CRM Stage','Sheet Status','Payment'];
+  const safe = v => { const s = String(v == null ? '' : v); return /^[=+@-]/.test(s) ? "'" + s : s; };
+  const AR = { contracted:'تعاقد', cancelled:'الغاء', discussion:'مناقشة' };
+  const sheetStatus = r => r._contracted ? AR.contracted
+                        : r._cancelled   ? AR.cancelled
+                        : (r.status || AR.discussion);
+
+  const csv = [head.join(',')].concat(rows.map(r => {
+    const code = r.code || r.orderCode || '';
+    return [code, r.customer, r.designer, r.visitDate, r._monthName,
+            (typeof _leadSrcNorm === 'function' ? _leadSrcNorm(r.source) : r.source),
+            r.orderType, r.area || r.location,
+            (typeof crmStage === 'function' ? (crmStage(code) || '') : ''),
+            sheetStatus(r),
+            r.paymentNote || (parseFloat(r.payment) > 0 ? r.payment : '')]
+           .map(v => '"' + safe(v).replace(/"/g, '""') + '"').join(',');
+  })).join('\r\n');
+
+  // BOM so Excel on an Arabic Windows reads it as UTF-8.
+  const blob = new Blob(["﻿" + csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Kitchino_Measures_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function exportPDF() { window.print(); }
