@@ -2006,6 +2006,12 @@ if (_checkSession()) {
     <div class="table-header">
       <div class="table-title">All Measures</div>
       <div class="table-actions">
+        <!-- Reconciles the measures sheet against the CRM. Added 14 Dec 2026
+             after the dashboard's 744 in-discussion disagreed with the
+             measures department's 489. -->
+        <button class="filter-select" onclick="openStatusAudit()"
+          title="Compare every measure's status against the CRM stage"
+          style="cursor:pointer;white-space:nowrap">⚖ Status vs CRM</button>
         <!-- Searches customer, designer and CRM code only. Arabic-normalised,
              so مصطفى finds مصطفي. (5 Dec 2026) -->
         <input class="filter-select" id="mt-search" type="search"
@@ -4926,6 +4932,23 @@ Commitment Accuracy</div></div></div><div dir="auto" style="font-size:15.5px;col
   </div>
 </div>
 
+<!-- STATUS VS CRM — reconciles the measures sheet against the CRM stage -->
+<div id="statusaudit-modal" onclick="if(event.target===this)closeStatusAudit()" style="display:none;position:fixed;inset:0;z-index:2100;background:rgba(0,0,0,0.72);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+  <div style="background:var(--card);border-radius:16px;padding:26px;max-width:1000px;width:94%;max-height:86vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,0.4)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;gap:12px">
+      <div>
+        <div style="font-size:17px;font-weight:800;color:var(--text)">⚖ Measure status vs CRM stage</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:3px" id="statusaudit-sub">—</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn-sm" onclick="exportStatusAudit()">⬇ Export</button>
+        <button onclick="closeStatusAudit()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text3);padding:4px 8px">✕</button>
+      </div>
+    </div>
+    <div id="statusaudit-body"></div>
+  </div>
+</div>
+
 <!-- THIS MONTH MEASURES — the list behind the card on Measures Tracking -->
 <div id="thismonth-modal" onclick="if(event.target===this)closeThisMonthMeasures()" style="display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,0.72);backdrop-filter:blur(4px);align-items:center;justify-content:center">
   <div style="background:var(--card);border-radius:16px;padding:28px;max-width:900px;width:92%;max-height:82vh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,0.4)">
@@ -5153,6 +5176,19 @@ function engine_cleanRows(rawRows) {
       return s;
     };
 
+    /* The only two closed outcomes a measure can have. Everything else — including
+       a blank — is still open, i.e. in discussion. See the note on _discussion
+       below. Returns 'contracted', 'cancelled', or '' for still open. */
+    const _msClosed = s => {
+      const k = (typeof arName === 'function')
+        ? arName(s)
+        : String(s == null ? '' : s).trim();
+      if (!k) return '';
+      if (k === arName('تعاقد'))  return 'contracted';
+      if (k === arName('الغاء') || k === arName('إلغاء')) return 'cancelled';
+      return '';
+    };
+
     const customer     = norm(r.customer);
     const designer     = _fixDesigner(norm(r.designer));
     const status       = norm(r.status);
@@ -5183,10 +5219,14 @@ function engine_cleanRows(rawRows) {
 
     // Year/status breakdown
     R.breakdown.byYear[yearStr] = (R.breakdown.byYear[yearStr] || 0) + 1;
-    if      (status === 'تعاقد') R.breakdown.byStatus.contracted++;
-    else if (status === 'مناقشة') R.breakdown.byStatus.discussion++;
-    else if (status === 'الغاء') R.breakdown.byStatus.cancelled++;
-    else                                                  R.breakdown.byStatus.blank++;
+    const _closed = _msClosed(status);
+    if      (_closed === 'contracted') R.breakdown.byStatus.contracted++;
+    else if (_closed === 'cancelled')  R.breakdown.byStatus.cancelled++;
+    else                               R.breakdown.byStatus.discussion++;
+    // Blank is now a SUBSET of discussion, not a fourth bucket — under the
+    // 13 Dec 2026 rule an unlabelled measure is open. Counted separately only
+    // so the audit can still report how many rows carry no status at all.
+    if (!status) R.breakdown.byStatus.blank++;
 
     clean.push({
       code: orderCode, orderCode, customer, designer, status, area, location,
@@ -5198,9 +5238,25 @@ function engine_cleanRows(rawRows) {
       _month:      mIdx,
       _monthOrder: mIdx + 1,
       _monthName:  _ENGINE_MONTHS[mIdx],
-      _contracted: status === 'تعاقد',
-      _discussion: status === 'مناقشة',
-      _cancelled:  status === 'الغاء'
+      /* IN DISCUSSION = NOT CONTRACTED AND NOT CANCELLED. Nabila's rule,
+         13 Dec 2026, settled after reconciling the dashboard's 738 against
+         the measures department's 489.
+
+         Defined by exclusion, not by matching 'مناقشة'. The two give almost
+         the same answer today — 739 against 738, the extra being one row with
+         no status at all — but they behave differently in future. Matching
+         'مناقشة' means any new status the sheet ever gains, or any row left
+         blank, silently disappears from the pipeline. Defining it as "not one
+         of the two closed outcomes" means a measure has to be positively
+         contracted or positively cancelled before it stops being counted as
+         open, which is the honest default: an unlabelled measure is unfinished
+         business, not nothing.
+
+         Folded with arName so إلغاء and الغاء, and the ة/ه spellings of
+         مناقشة, cannot create a phantom open project. */
+      _contracted: _msClosed(status) === 'contracted',
+      _discussion: _msClosed(status) === '',
+      _cancelled:  _msClosed(status) === 'cancelled'
     });
   }
 
@@ -15742,6 +15798,170 @@ function exportThisMonthMeasures() {
   a.href = URL.createObjectURL(blob);
   a.download = 'Kitchino_Measures_' + _MT_MONTH_NAMES[now.getMonth()] + '_'
              + now.getFullYear() + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ══ STATUS VS CRM ═════════════════════════════════════════════════════════
+   Added 14 Dec 2026.
+
+   WHY. The dashboard said 744 measures were in discussion; the measures
+   department's own sheet said 489. Neither was lying — both were reading a
+   hand-maintained sheet, ours the measures feed and theirs their own list,
+   and neither had been checked against the CRM. Comparing the two sheets more
+   cleverly could never settle it, because the disagreement was never between
+   the two sheets: it was between both of them and the system of record.
+
+   WHAT IT DOES. For every measure the CRM knows, it maps the CRM stage to the
+   same three outcomes the measures sheet uses, and lists the rows where they
+   disagree. Fixing those rows in the measures sheet makes every page, and
+   every department, agree without anyone reconciling anything again.
+
+   WHAT IT DELIBERATELY DOES NOT DO. It does not silently override the sheet.
+   The sheet is what people maintain, and a dashboard that quietly disagrees
+   with the sheet it is built on is a worse problem than a stale number — you
+   would never know which to trust. This reports; a person corrects the sheet.
+
+   It needs the CRM configured in this browser. Without it there is nothing
+   to compare against, and it says so rather than reporting "no differences",
+   which would be the most dangerous possible answer. */
+
+function _mtCrmOutcome(stage) {
+  if (!stage) return '';
+  if (CO_PIPELINE.indexOf(stage)  >= 0) return 'discussion';
+  if (CO_COMMITTED.indexOf(stage) >= 0) return 'contracted';
+  if (stage === 'Delivered') return 'contracted';   // delivered means it sold
+  if (['Declined','Canceled','Cancelled','Expired'].indexOf(stage) >= 0) return 'cancelled';
+  return '';   // a stage we do not recognise — no opinion, so no false alarm
+}
+
+function _mtSheetOutcome(r) {
+  if (r._contracted) return 'contracted';
+  if (r._cancelled)  return 'cancelled';
+  return 'discussion';
+}
+
+const _MT_OUTCOME_AR = { contracted:'تعاقد', cancelled:'الغاء', discussion:'مناقشة' };
+let _MT_AUDIT_ROWS = [];
+
+function statusAudit() {
+  const rows = (typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || [];
+  const out = { configured: (typeof crmConfigured === 'function') && crmConfigured(),
+                total: rows.length, known: 0, agree: 0, diffs: [], byChange: {} };
+  if (!out.configured) return out;
+
+  rows.forEach(r => {
+    const code  = r.code || r.orderCode;
+    const stage = (typeof crmStage === 'function') ? crmStage(code) : '';
+    const crm   = _mtCrmOutcome(stage);
+    if (!crm) return;                   // CRM does not know it, or an odd stage
+    out.known++;
+    const sheet = _mtSheetOutcome(r);
+    if (sheet === crm) { out.agree++; return; }
+    const key = sheet + ' → ' + crm;
+    out.byChange[key] = (out.byChange[key] || 0) + 1;
+    out.diffs.push({ code: String(code || ''), customer: r.customer || '',
+                     designer: r.designer || '', year: r._year || '',
+                     month: r._monthName || '', sheet, crm, stage });
+  });
+  // Biggest corrections first — the long tail is rarely worth reading.
+  out.diffs.sort((a, b) => (a.crm + a.sheet).localeCompare(b.crm + b.sheet)
+                        || String(a.code).localeCompare(String(b.code)));
+  return out;
+}
+
+function openStatusAudit() {
+  const a = statusAudit();
+  _MT_AUDIT_ROWS = a.diffs;
+  const sub  = document.getElementById('statusaudit-sub');
+  const body = document.getElementById('statusaudit-body');
+  const modal = document.getElementById('statusaudit-modal');
+  if (!modal || !body) return;
+
+  if (!a.configured) {
+    if (sub) sub.textContent = 'CRM not connected in this browser';
+    body.innerHTML = '<div style="padding:22px;color:var(--text2);font-size:13px;line-height:1.8">'
+      + 'This browser has no CRM credentials, so there is nothing to compare the '
+      + 'measures sheet against.<br><br>Set the CRM source on the '
+      + '<b>Connect</b> page, then run this again.<br><br>'
+      + '<span style="color:var(--text3)">It reports nothing rather than "no differences" '
+      + 'on purpose — an all-clear you cannot trust is worse than no answer.</span></div>';
+    modal.style.display = 'flex';
+    return;
+  }
+
+  const sheetDisc = ((typeof ENGINE_CLEAN_ROWS !== 'undefined' && ENGINE_CLEAN_ROWS) || [])
+                      .filter(r => _mtSheetOutcome(r) === 'discussion').length;
+  // What the in-discussion count becomes once the sheet is corrected.
+  let net = sheetDisc;
+  a.diffs.forEach(d => { if (d.sheet === 'discussion') net--; if (d.crm === 'discussion') net++; });
+
+  if (sub) sub.textContent = a.known.toLocaleString() + ' of ' + a.total.toLocaleString()
+    + ' measures are known to the CRM · ' + a.agree.toLocaleString() + ' agree · '
+    + a.diffs.length.toLocaleString() + ' disagree';
+
+  const chips = Object.entries(a.byChange).sort((x, y) => y[1] - x[1]).map(([k, v]) => {
+    const [from, to] = k.split(' → ');
+    return '<span style="display:inline-block;margin:0 6px 6px 0;padding:4px 10px;border-radius:12px;'
+      + 'background:var(--bg2);font-size:11px;border:1px solid var(--border)">'
+      + '<b>' + v + '</b> &nbsp;' + (_MT_OUTCOME_AR[from] || from) + ' → '
+      + (_MT_OUTCOME_AR[to] || to) + '</span>';
+  }).join('');
+
+  body.innerHTML =
+      '<div style="background:var(--bg2);border-radius:10px;padding:14px 16px;margin-bottom:14px">'
+    + '<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Corrections the sheet needs</div>'
+    + (chips || '<span style="color:var(--text3);font-size:12px">None — the sheet matches the CRM.</span>')
+    + '<div style="margin-top:12px;font-size:12px;color:var(--text)">In discussion: <b>'
+      + sheetDisc.toLocaleString() + '</b> by the sheet today → <b style="color:var(--gold)">'
+      + net.toLocaleString() + '</b> once corrected</div>'
+    + '</div>'
+    + (!a.diffs.length ? '' :
+       '<table style="width:100%;border-collapse:collapse;font-size:12px">'
+       + '<thead><tr style="border-bottom:2px solid var(--border)">'
+       + ['#','CRM #','Customer','Designer','Measured','Sheet says','CRM stage','Should be']
+           .map(h => '<th style="padding:8px 10px;text-align:left;color:var(--text2)">' + h + '</th>').join('')
+       + '</tr></thead><tbody>'
+       + a.diffs.map((d, i) => '<tr style="border-bottom:1px solid var(--border)">'
+           + '<td style="padding:6px 10px;color:var(--text3)">' + (i + 1) + '</td>'
+           + '<td style="padding:6px 10px">'
+             + ((typeof crmCodeLink === 'function') ? crmCodeLink(d.code) : d.code) + '</td>'
+           + '<td style="padding:6px 10px;font-weight:600">' + d.customer + '</td>'
+           + '<td style="padding:6px 10px;color:var(--text2)">' + d.designer + '</td>'
+           + '<td style="padding:6px 10px;color:var(--text3)">' + d.month + ' ' + d.year + '</td>'
+           + '<td style="padding:6px 10px">' + (_MT_OUTCOME_AR[d.sheet] || d.sheet) + '</td>'
+           + '<td style="padding:6px 10px;color:var(--text2)">' + d.stage + '</td>'
+           + '<td style="padding:6px 10px;font-weight:700;color:var(--gold)">'
+             + (_MT_OUTCOME_AR[d.crm] || d.crm) + '</td>'
+           + '</tr>').join('')
+       + '</tbody></table>')
+    + '<div style="font-size:10px;color:var(--text3);margin-top:12px;line-height:1.7">'
+    + 'Only measures the CRM knows are compared — ' + a.known.toLocaleString() + ' of '
+    + a.total.toLocaleString() + '. The rest carry no CRM stage, so nothing can be said '
+    + 'about them and they are left alone. Correct these rows in the measures sheet and '
+    + 'every page, and the measures department\'s own list, will agree.</div>';
+
+  modal.style.display = 'flex';
+}
+
+function closeStatusAudit() {
+  const m = document.getElementById('statusaudit-modal');
+  if (m) m.style.display = 'none';
+}
+
+function exportStatusAudit() {
+  const rows = _MT_AUDIT_ROWS || [];
+  if (!rows.length) { alert('Nothing to export.'); return; }
+  const head = ['CRM Code','Customer','Designer','Month','Year','Sheet says','CRM stage','Should be'];
+  const safe = v => { const s = String(v == null ? '' : v); return /^[=+@-]/.test(s) ? "'" + s : s; };
+  const csv = [head.join(',')].concat(rows.map(d =>
+      [d.code, d.customer, d.designer, d.month, d.year,
+       _MT_OUTCOME_AR[d.sheet] || d.sheet, d.stage, _MT_OUTCOME_AR[d.crm] || d.crm]
+      .map(v => '"' + safe(v).replace(/"/g, '""') + '"').join(','))).join('\r\n');
+  const blob = new Blob(["﻿" + csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Kitchino_Measure_Status_vs_CRM.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
